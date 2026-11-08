@@ -10,7 +10,6 @@ import { setupSocketServer } from './socket.js'
 
 import authRoutes from './routes/auth.js'
 import friendsRoutes from './routes/friends.js'
-// import groupsRoutes from './routes/groups.js'
 import messagesRoutes from './routes/messages.js'
 import uploadRoutes from './routes/upload.js'
 
@@ -20,9 +19,12 @@ const app = express()
 const server = http.createServer(app)
 const PORT = process.env.PORT || 5000
 
-// Middlewares CORS linh hoạt, an toàn (Phản hồi chính xác Origin của client)
+// Middlewares bảo mật & CORS linh hoạt, an toàn
 app.use((req, res, next) => {
   res.setHeader('X-Backend-Host', os.hostname())
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
   next()
 })
 app.use(
@@ -75,7 +77,6 @@ app.get('/health', async (req, res) => {
 // Định tuyến API
 app.use('/api/auth', authRoutes)
 app.use('/api/friends', friendsRoutes)
-// app.use('/api/groups', groupsRoutes)
 app.use('/api/messages', messagesRoutes)
 app.use('/api/upload', uploadRoutes)
 
@@ -109,6 +110,15 @@ server.listen(PORT, '0.0.0.0', async () => {
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
         UNIQUE(blocker_id, blocked_id)
       )
+    `)
+
+    // Tối ưu hoá tốc độ truy vấn CSDL bằng Indexes
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_messages_sender_receiver_time ON messages (sender_id, receiver_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_messages_receiver_sender_time ON messages (receiver_id, sender_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_friendships_user_friend ON friendships (user_id, friend_id, status);
+      CREATE INDEX IF NOT EXISTS idx_friendships_friend_user ON friendships (friend_id, user_id, status);
+      CREATE INDEX IF NOT EXISTS idx_user_blocks_lookup ON user_blocks (blocker_id, blocked_id);
     `)
   } catch (e) {
     console.warn('Reset offline status / init user_blocks error:', e.message)

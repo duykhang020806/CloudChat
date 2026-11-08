@@ -51,40 +51,15 @@ export const setupSocketServer = (httpServer, corsOrigin) => {
     ).catch(() => {})
     broadcastNotification('user_status', { userId, isOnline: true, lastSeen: new Date().toISOString() })
 
-    // Tham gia phòng chat nhóm (Xác minh nghiêm ngặt quyền thành viên tránh nghe lén)
-    socket.on('join_group', async (groupId) => {
-      try {
-        if (!groupId) return
-        const check = await pool.query(
-          'SELECT 1 FROM group_members WHERE group_id = $1 AND user_id = $2',
-          [groupId, userId]
-        )
-        if (check.rows.length > 0) {
-          socket.join(`group_${groupId}`)
-        }
-      } catch (err) {
-        console.warn(`[Socket] Unauthorized or error joining group ${groupId}:`, err.message)
-      }
-    })
-
-    // Rời phòng chat nhóm
-    socket.on('leave_group', (groupId) => {
-      socket.leave(`group_${groupId}`)
-    })
-
     // Trạng thái đang gõ phím
-    socket.on('typing', ({ receiverId, groupId }) => {
-      if (groupId) {
-        socket.to(`group_${groupId}`).emit('user_typing', { userId, groupId })
-      } else if (receiverId) {
+    socket.on('typing', ({ receiverId }) => {
+      if (receiverId) {
         io.to(`user_${receiverId}`).emit('user_typing', { userId, senderId: userId })
       }
     })
 
-    socket.on('stop_typing', ({ receiverId, groupId }) => {
-      if (groupId) {
-        socket.to(`group_${groupId}`).emit('user_stop_typing', { userId, groupId })
-      } else if (receiverId) {
+    socket.on('stop_typing', ({ receiverId }) => {
+      if (receiverId) {
         io.to(`user_${receiverId}`).emit('user_stop_typing', { userId, senderId: userId })
       }
     })
@@ -119,21 +94,32 @@ export const setupSocketServer = (httpServer, corsOrigin) => {
   // =========================================================================
   // ĐỒNG BỘ TIN NHẮN GIỮA NHIỀU MÁY CHỦ BACKEND QUA POSTGRESQL LISTEN / NOTIFY
   // =========================================================================
-  createListenerClient('new_message', (message) => {
-    if (message.group_id) {
-      // Bắn tin nhắn vào phòng nhóm
-      io.to(`group_${message.group_id}`).emit('new_message', message)
-    } else if (message.receiver_id) {
-      // Bắn tin nhắn cho người nhận và người gửi
-      io.to(`user_${message.receiver_id}`).emit('new_message', message)
-      io.to(`user_${message.sender_id}`).emit('new_message', message)
+  createListenerClient('new_message', async (message) => {
+    try {
+      let fullMsg = message
+      if (message._fetchFromDb && message.id) {
+        const res = await pool.query(
+          `SELECT m.id, m.sender_id, m.receiver_id, m.content, m.is_read, m.reply_to_id, m.created_at,
+                  u.username as sender_username, u.display_name as sender_name, u.avatar_url as sender_avatar
+           FROM messages m
+           JOIN users u ON m.sender_id = u.id
+           WHERE m.id = $1`,
+          [message.id]
+        )
+        if (res.rows.length === 0) return
+        fullMsg = res.rows[0]
+      }
+      if (fullMsg.receiver_id) {
+        io.to(`user_${fullMsg.receiver_id}`).emit('new_message', fullMsg)
+        io.to(`user_${fullMsg.sender_id}`).emit('new_message', fullMsg)
+      }
+    } catch (err) {
+      console.error('Error delivering new_message via socket:', err.message)
     }
   })
 
   createListenerClient('message_revoked', (data) => {
-    if (data.group_id) {
-      io.to(`group_${data.group_id}`).emit('message_revoked', data)
-    } else if (data.receiver_id) {
+    if (data.receiver_id) {
       io.to(`user_${data.receiver_id}`).emit('message_revoked', data)
     }
   })

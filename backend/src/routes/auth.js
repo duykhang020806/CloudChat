@@ -6,6 +6,24 @@ import { authenticateToken } from '../middleware/auth.js'
 
 const router = express.Router()
 
+// Chống Brute-Force / Spam đăng nhập & đăng ký (tối đa 25 lần / 5 phút trên mỗi IP)
+const authAttemptTracker = new Map()
+const rateLimitAuth = (req, res, next) => {
+  const ip = req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown'
+  const now = Date.now()
+  const windowMs = 5 * 60 * 1000
+  const record = authAttemptTracker.get(ip)
+  if (!record || now - record.start > windowMs) {
+    authAttemptTracker.set(ip, { count: 1, start: now })
+    return next()
+  }
+  record.count += 1
+  if (record.count > 25) {
+    return res.status(429).json({ error: 'Quá nhiều yêu cầu xác thực. Vui lòng thử lại sau ít phút.' })
+  }
+  next()
+}
+
 // Hàm sinh JWT token (thời hạn 30 ngày, thuật toán HS256 chuẩn)
 const generateToken = (user) => {
   return jwt.sign(
@@ -16,7 +34,7 @@ const generateToken = (user) => {
 }
 
 // 1. Đăng ký tài khoản
-router.post('/register', async (req, res) => {
+router.post('/register', rateLimitAuth, async (req, res) => {
   try {
     const { email, password, display_name } = req.body
     let { username } = req.body
@@ -99,7 +117,7 @@ router.post('/register', async (req, res) => {
 })
 
 // 2. Đăng nhập tài khoản
-router.post('/login', async (req, res) => {
+router.post('/login', rateLimitAuth, async (req, res) => {
   try {
     const { login, password } = req.body // login có thể là email hoặc username
 
@@ -299,10 +317,22 @@ router.get('/me', authenticateToken, async (req, res) => {
   }
 })
 
-// 4. Cập nhật hồ sơ cá nhân
+// 4. Cập nhật hồ sơ cá nhân & mật khẩu
 router.put('/profile', authenticateToken, async (req, res) => {
   try {
-    const { display_name, bio, avatar_url, gender, dob } = req.body
+    const { display_name, bio, avatar_url, gender, dob, password } = req.body
+
+    const safeDisplayName = typeof display_name === 'string' ? display_name.trim().slice(0, 50) : null
+    const safeBio = typeof bio === 'string' ? bio.trim().slice(0, 200) : null
+
+    if (password !== undefined && password !== null && password !== '') {
+      if (typeof password !== 'string' || password.length < 6) {
+        return res.status(400).json({ error: 'Mật khẩu mới phải có độ dài tối thiểu 6 ký tự' })
+      }
+      const salt = await bcrypt.genSalt(10)
+      const passwordHash = await bcrypt.hash(password, salt)
+      await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [passwordHash, req.user.id])
+    }
 
     const result = await pool.query(
       `UPDATE users
@@ -313,10 +343,19 @@ router.put('/profile', authenticateToken, async (req, res) => {
            dob = COALESCE($5, dob)
        WHERE id = $6
        RETURNING id, email, username, display_name, avatar_url, bio, gender, dob, is_online, last_seen, is_verified, created_at`,
-      [display_name, bio, avatar_url, gender, dob, req.user.id]
+      [safeDisplayName, safeBio, avatar_url ?? null, gender ?? null, dob ?? null, req.user.id]
     )
 
-    res.json({ user: result.rows[0], message: 'Cập nhật hồ sơ thành công' })
+    const u = result.rows[0]
+    if (u) {
+      const isGoogle = Boolean(
+        u.email && u.email.toLowerCase().endsWith('@gmail.com') && u.avatar_url && (u.avatar_url.includes('googleusercontent.com') || u.avatar_url.includes('lh3.google'))
+      )
+      u.provider = isGoogle ? 'google' : 'email'
+      u.is_oauth = isGoogle
+    }
+
+    res.json({ user: u, message: 'Cập nhật hồ sơ thành công' })
   } catch (err) {
     console.error('Update profile error:', err)
     res.status(500).json({ error: 'Lỗi cập nhật hồ sơ' })

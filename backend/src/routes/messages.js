@@ -4,54 +4,36 @@ import { authenticateToken } from '../middleware/auth.js'
 
 const router = express.Router()
 
-// 1. Tải lịch sử tin nhắn (Chat 1-1 hoặc Chat Nhóm)
+const isValidUuid = (val) =>
+  typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim())
+
+// 1. Tải lịch sử tin nhắn 1-1
 router.get('/', authenticateToken, async (req, res) => {
   try {
     const currentUserId = req.user.id
-    const { receiverId, groupId, limit = 50, before } = req.query
+    const { receiverId, limit = 50, before } = req.query
 
-    let query = ''
-    let params = []
-
-    if (groupId) {
-      // 1. Chat nhóm: Kiểm tra quyền thành viên
-      const memberCheck = await pool.query(
-        'SELECT id FROM group_members WHERE group_id = $1 AND user_id = $2',
-        [groupId, currentUserId]
-      )
-      if (memberCheck.rows.length === 0) {
-        return res.status(403).json({ error: 'Bạn không phải thành viên nhóm này' })
-      }
-
-      query = `
-        SELECT m.id, m.sender_id, m.receiver_id, m.group_id, m.content, m.is_read, m.reply_to_id, m.created_at,
-               u.username as sender_username, u.display_name as sender_name, u.avatar_url as sender_avatar
-        FROM messages m
-        JOIN users u ON m.sender_id = u.id
-        WHERE m.group_id = $1
-      `
-      params = [groupId]
-    } else if (receiverId) {
-      // 2. Chat 1-1: Giữa currentUserId và receiverId
-      query = `
-        SELECT m.id, m.sender_id, m.receiver_id, m.group_id, m.content, m.is_read, m.reply_to_id, m.created_at,
-               u.username as sender_username, u.display_name as sender_name, u.avatar_url as sender_avatar
-        FROM messages m
-        JOIN users u ON m.sender_id = u.id
-        WHERE (m.sender_id = $1 AND m.receiver_id = $2)
-           OR (m.sender_id = $2 AND m.receiver_id = $1)
-      `
-      params = [currentUserId, receiverId]
-    } else {
-      return res.status(400).json({ error: 'Cần cung cấp receiverId hoặc groupId' })
+    if (!receiverId || !isValidUuid(receiverId)) {
+      return res.status(400).json({ error: 'Cần cung cấp receiverId hợp lệ' })
     }
+
+    let query = `
+      SELECT m.id, m.sender_id, m.receiver_id, m.content, m.is_read, m.reply_to_id, m.created_at,
+             u.username as sender_username, u.display_name as sender_name, u.avatar_url as sender_avatar
+      FROM messages m
+      JOIN users u ON m.sender_id = u.id
+      WHERE (m.sender_id = $1 AND m.receiver_id = $2)
+         OR (m.sender_id = $2 AND m.receiver_id = $1)
+    `
+    const params = [currentUserId, receiverId]
 
     if (before) {
       params.push(before)
       query += ` AND m.created_at < $${params.length}`
     }
 
-    params.push(Number(limit))
+    const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 200)
+    params.push(safeLimit)
     query += ` ORDER BY m.created_at DESC LIMIT $${params.length}`
 
     const result = await pool.query(query, params)
@@ -70,70 +52,65 @@ router.get('/', authenticateToken, async (req, res) => {
 router.post('/', authenticateToken, async (req, res) => {
   try {
     const currentUserId = req.user.id
-    const { receiverId, groupId, content, replyToId } = req.body
+    const { receiverId, content, replyToId } = req.body
 
-    if (!content || !content.trim()) {
+    if (!content || typeof content !== 'string' || !content.trim()) {
       return res.status(400).json({ error: 'Nội dung tin nhắn không được để trống' })
     }
 
-    if (!receiverId && !groupId) {
-      return res.status(400).json({ error: 'Cần chỉ định người nhận hoặc nhóm nhận' })
+    if (!receiverId || !isValidUuid(receiverId)) {
+      return res.status(400).json({ error: 'Cần chỉ định người nhận hợp lệ' })
     }
 
-    // Nếu gửi 1-1, kiểm tra người nhận có tồn tại không và có phải bạn bè không
-    if (receiverId) {
-      if (receiverId === currentUserId) {
-        return res.status(400).json({ error: 'Không thể tự gửi tin nhắn cho chính mình' })
-      }
+    if (String(receiverId) === String(currentUserId)) {
+      return res.status(400).json({ error: 'Không thể tự gửi tin nhắn cho chính mình' })
+    }
 
-      const recCheck = await pool.query('SELECT id, username FROM users WHERE id = $1', [receiverId])
-      if (recCheck.rows.length === 0) {
-        return res.status(404).json({ error: 'Người nhận không tồn tại' })
-      }
+    const recCheck = await pool.query('SELECT id, username FROM users WHERE id = $1', [receiverId])
+    if (recCheck.rows.length === 0) {
+      return res.status(404).json({ error: 'Người nhận không tồn tại' })
+    }
 
-      const receiver = recCheck.rows[0]
+    const receiver = recCheck.rows[0]
 
-      // Kiểm tra chặn 2 chiều (Chặn không cho phép gửi tin nhắn)
-      const blockCheck = await pool.query(
-        `SELECT blocker_id FROM user_blocks 
-         WHERE (blocker_id = $1 AND blocked_id = $2) OR (blocker_id = $2 AND blocked_id = $1)`,
+    // Kiểm tra chặn 2 chiều (Chặn không cho phép gửi tin nhắn)
+    const blockCheck = await pool.query(
+      `SELECT blocker_id FROM user_blocks 
+       WHERE (blocker_id = $1 AND blocked_id = $2) OR (blocker_id = $2 AND blocked_id = $1)`,
+      [currentUserId, receiverId]
+    )
+    if (blockCheck.rows.length > 0) {
+      return res.status(403).json({ error: 'Không thể gửi tin nhắn cho người dùng này do tài khoản đã bị chặn' })
+    }
+
+    // Nếu không phải gửi cho bot thông báo hệ thống, bắt buộc phải là bạn bè
+    if (receiver.username !== 'cloudchat') {
+      const friendCheck = await pool.query(
+        `SELECT status FROM friendships 
+         WHERE ((user_id = $1 AND friend_id = $2) OR (user_id = $2 AND friend_id = $1)) 
+           AND status = 'accepted'`,
         [currentUserId, receiverId]
       )
-      if (blockCheck.rows.length > 0) {
-        return res.status(403).json({ error: 'Không thể gửi tin nhắn cho người dùng này do tài khoản đã bị chặn' })
-      }
-
-      // Nếu không phải gửi cho bot thông báo hệ thống, bắt buộc phải là bạn bè
-      if (receiver.username !== 'cloudchat') {
-        const friendCheck = await pool.query(
-          `SELECT status FROM friendships 
-           WHERE ((user_id = $1 AND friend_id = $2) OR (user_id = $2 AND friend_id = $1)) 
-             AND status = 'accepted'`,
-          [currentUserId, receiverId]
-        )
-        if (friendCheck.rows.length === 0) {
-          return res.status(403).json({ error: 'Để nhắn tin, bạn cần gửi lời mời kết bạn và được đối phương chấp nhận' })
-        }
+      if (friendCheck.rows.length === 0) {
+        return res.status(403).json({ error: 'Để nhắn tin, bạn cần gửi lời mời kết bạn và được đối phương chấp nhận' })
       }
     }
 
-    // Nếu gửi vào nhóm, kiểm tra xem có phải thành viên không
-    if (groupId) {
-      const memberCheck = await pool.query(
-        'SELECT id FROM group_members WHERE group_id = $1 AND user_id = $2',
-        [groupId, currentUserId]
-      )
-      if (memberCheck.rows.length === 0) {
-        return res.status(403).json({ error: 'Bạn không phải thành viên của nhóm này' })
+    // Chuẩn hóa replyToId (chỉ nhận số nguyên hoặc UUID hợp lệ, bỏ qua id tạm temp_... hoặc NaN)
+    let safeReplyToId = null
+    if (replyToId !== undefined && replyToId !== null && replyToId !== '' && !String(replyToId).startsWith('temp_')) {
+      const strReply = String(replyToId).trim()
+      if (/^\d+$/.test(strReply) || isValidUuid(strReply)) {
+        safeReplyToId = replyToId
       }
     }
 
     // Chèn tin nhắn vào CSDL
     const insertResult = await pool.query(
       `INSERT INTO messages (sender_id, receiver_id, group_id, content, reply_to_id)
-       VALUES ($1, $2, $3, $4, $5)
+       VALUES ($1, $2, NULL, $3, $4)
        RETURNING *`,
-      [currentUserId, receiverId || null, groupId || null, content.trim(), replyToId || null]
+      [currentUserId, receiverId, content.trim(), safeReplyToId]
     )
 
     const rawMsg = insertResult.rows[0]
@@ -182,7 +159,7 @@ router.delete('/:id', authenticateToken, async (req, res) => {
     }
 
     const msg = msgQuery.rows[0]
-    if (msg.sender_id !== currentUserId) {
+    if (String(msg.sender_id) !== String(currentUserId)) {
       return res.status(403).json({ error: 'Bạn chỉ có thể thu hồi tin nhắn của chính mình' })
     }
 
@@ -196,7 +173,6 @@ router.delete('/:id', authenticateToken, async (req, res) => {
     broadcastNotification('message_revoked', {
       id: revokedMsg.id,
       receiver_id: revokedMsg.receiver_id,
-      group_id: revokedMsg.group_id,
       content: '__REVOKED__',
     })
 

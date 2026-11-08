@@ -2,13 +2,16 @@ import React, { useState, useEffect } from 'react'
 import { isImageDecoded, registerDecodedImage, preloadImage } from './chatMediaDb.js'
 
 export function ChatImage({ src, alt = 'Hình ảnh', className = 'tg-msg-image', style, onClick }) {
-  const isAlreadyLoaded = isImageDecoded(src)
+  const isInlineDataUrl = typeof src === 'string' && src.startsWith('data:image/')
+  const isAlreadyLoaded = Boolean(src && (isInlineDataUrl || isImageDecoded(src)))
   const [isLoaded, setIsLoaded] = useState(isAlreadyLoaded)
   const [isError, setIsError] = useState(false)
 
   useEffect(() => {
+    setIsError(false)
     if (!src) return
-    if (isImageDecoded(src)) {
+    if (src.startsWith('data:image/') || isImageDecoded(src)) {
+      registerDecodedImage(src)
       setIsLoaded(true)
       return
     }

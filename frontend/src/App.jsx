@@ -1938,6 +1938,7 @@ function App() {
       return []
     }
   })
+  const [blockedUsersList, setBlockedUsersList] = useState([])
   const [blockedByUserIds, setBlockedByUserIds] = useState([])
 
   // Anti-Spam Login / Register State (Chống spam, honeypot & rate limit)
@@ -1987,13 +1988,6 @@ function App() {
   // Friend Requests Modal State (Quản lý lời mời đã nhận & đã gửi)
   const [showFriendRequestsModal, setShowFriendRequestsModal] = useState(false)
   const [friendRequestsModalTab, setFriendRequestsModalTab] = useState('received') // 'received' | 'sent'
-
-  // Automatically switch back to 'all' if friendRequests becomes empty while on 'requests' tab
-  useEffect(() => {
-    if (folderTab === 'requests' && friendRequests.length === 0) {
-      setFolderTab('all')
-    }
-  }, [folderTab, friendRequests.length])
 
   // Add Friend Modal State
   const [showAddFriendModal, setShowAddFriendModal] = useState(false)
@@ -2102,56 +2096,18 @@ function App() {
   const [activeActionMsgId, setActiveActionMsgId] = useState(null)
   const [deletingMsgId, setDeletingMsgId] = useState(null)
 
-  // Groups & Community State
-  const [groups, setGroups] = useState(() => {
-    try {
-      const saved = localStorage.getItem('cloudchat_current_user')
-      if (saved) {
-        const u = JSON.parse(saved)
-        if (u?.id) {
-          const cached = localStorage.getItem(`cloudchat_cached_groups_${u.id}`)
-          return cached ? JSON.parse(cached) : []
-        }
-      }
-    } catch { }
-    return []
-  })
+  // Groups & Community State (Đã dọn dẹp hoàn toàn tính năng nhóm)
+  const [groups, setGroups] = useState([])
   const groupsRef = useRef(groups)
-  useEffect(() => {
-    groupsRef.current = groups
-  }, [groups])
-  const [showCreateGroupModal, setShowCreateGroupModal] = useState(false)
-  const [groupNameInput, setGroupNameInput] = useState('')
-  const [groupAvatarInput, setGroupAvatarInput] = useState('')
-  const [selectedGroupMemberIds, setSelectedGroupMemberIds] = useState([])
-  const [createGroupError, setCreateGroupError] = useState('')
-  const [createGroupLoading, setCreateGroupLoading] = useState(false)
   const [groupDetailData, setGroupDetailData] = useState(null)
-  const [showAddGroupMemberModal, setShowAddGroupMemberModal] = useState(false)
-  const [addMemberSelectedIds, setAddMemberSelectedIds] = useState([])
-  const [addMemberLoading, setAddMemberLoading] = useState(false)
-  const [addMemberError, setAddMemberError] = useState('')
 
-  // Nhắc tên (@username & @everyone)
+  // Nhắc tên (@username)
   const [showMentionPopover, setShowMentionPopover] = useState(false)
   const [mentionQuery, setMentionQuery] = useState('')
   const [mentionCursorPos, setMentionCursorPos] = useState(0)
   const [mentionSelectedIndex, setMentionSelectedIndex] = useState(0)
   const mentionPopoverRef = useRef(null)
-
-  // Quản lý nhóm & Lời mời tham gia nhóm
-  const [groupInvitations, setGroupInvitations] = useState([])
-  const [showRenameGroupModal, setShowRenameGroupModal] = useState(false)
-  const [renameGroupNameInput, setRenameGroupNameInput] = useState('')
-  const [renameGroupLoading, setRenameGroupLoading] = useState(false)
-  const [showDisbandConfirmModal, setShowDisbandConfirmModal] = useState(false)
-  const [disbandGroupLoading, setDisbandGroupLoading] = useState(false)
-  const [showLeaveGroupConfirmModal, setShowLeaveGroupConfirmModal] = useState(false)
-  const [leaveGroupLoading, setLeaveGroupLoading] = useState(false)
   const [activeMemberMenuId, setActiveMemberMenuId] = useState(null)
-  const [memberToKickModal, setMemberToKickModal] = useState(null)
-  const groupAvatarInputRef = useRef(null)
-  const [groupAvatarLoading, setGroupAvatarLoading] = useState(false)
 
   // Reply & Share State
   const [replyingMessage, setReplyingMessage] = useState(null)
@@ -2403,18 +2359,6 @@ function App() {
       localStorage.setItem(`cloudchat_hidden_${currentUser.id}`, JSON.stringify(updated))
     } catch { }
     showFloatingToast(isHidden ? 'Đã hiện lại đoạn chat' : 'Đã ẩn đoạn chat')
-  }
-
-  // Bắt đầu tạo nhóm mới với người bạn này được chọn sẵn
-  const handleStartGroupWithFriend = (friend, e) => {
-    if (e) e.stopPropagation()
-    setActiveChatMenuId(null)
-    setShowMenu(false)
-    setSelectedGroupMemberIds(friend?.id ? [friend.id] : [])
-    setGroupNameInput(friend ? `Nhóm với ${getFriendName(friend)}` : '')
-    setGroupAvatarInput('')
-    setCreateGroupError('')
-    setShowCreateGroupModal(true)
   }
 
   // Resolve active wallpaper for activeChat or global fallback
@@ -2671,6 +2615,18 @@ function App() {
       } catch { }
       return updated
     })
+    setBlockedUsersList((prev) => {
+      if (prev.some((u) => String(u.id) === uid)) return prev
+      return [
+        ...prev,
+        {
+          id: uid,
+          username: userToBlock.username || 'user',
+          display_name: userToBlock.display_name || userToBlock.username || 'Người dùng',
+          avatar_url: userToBlock.avatar_url || '',
+        },
+      ]
+    })
     setFriends((prev) => prev.filter((f) => String(f.id) !== uid))
     if (activeChat && String(activeChat.id) === uid) {
       setActiveChat(null)
@@ -2836,11 +2792,6 @@ function App() {
 
   // Khi người dùng bấm "Áp dụng" trong modal Chỉnh sửa Hình ảnh
   const handleApplyCroppedAvatar = async (croppedDataUrl) => {
-    if (cropImageSource?.isGroupAvatar) {
-      setCropImageSource(null)
-      await handleUpdateGroupAvatar(croppedDataUrl)
-      return
-    }
     setProfileAvatarUrl(croppedDataUrl)
     setAvatarFileMeta({
       name: cropImageSource?.fileName || 'avatar.jpg',
@@ -3525,7 +3476,7 @@ function App() {
     // Cập nhật Optimistic tại local
     setMessages((prev) =>
       prev.map((m) =>
-        Number(m.id) === Number(messageId)
+        String(m.id) === String(messageId)
           ? { ...m, content: '__REVOKED__' }
           : m
       )
@@ -3548,7 +3499,7 @@ function App() {
     if (!messageId) return
     setActiveActionMsgId(null)
 
-    setMessages((prev) => prev.filter((m) => Number(m.id) !== Number(messageId)))
+    setMessages((prev) => prev.filter((m) => String(m.id) !== String(messageId)))
     showFloatingToast('Đã xóa tin nhắn với mọi người')
 
     try {
@@ -3579,659 +3530,53 @@ function App() {
   // Giữ lại alias handleDeleteMessage phòng trường hợp gọi ở nơi khác
   const handleDeleteMessage = handleDeleteForEveryone
 
-  // Tải danh sách nhóm chat của người dùng (Supabase)
-  const loadGroups = async () => {
-    if (!currentUser?.id) return
-
-    try {
-      const { data: memberships, error: memErr } = await supabase
-        .from('group_members')
-        .select('group_id, role')
-        .eq('user_id', currentUser.id)
-
-      if (memErr) throw memErr
-      // Bỏ qua các lời mời đang chờ xác nhận
-      const acceptedMemberships = (memberships || []).filter((m) => m.role !== 'pending')
-      if (acceptedMemberships.length === 0) {
-        setGroups([])
+  // Tối ưu hoá nén ảnh đính kèm trong Chat bằng HTML5 Canvas (Giữ độ nét cao 1600px, giảm 85% dung lượng để lưu DB tức thì, chống mất ảnh khi F5)
+  const compressChatImageFile = (file) => {
+    return new Promise((resolve) => {
+      if (!file || !file.type.startsWith('image/') || file.type === 'image/gif' || file.type === 'image/svg+xml') {
+        const rawReader = new FileReader()
+        rawReader.onload = () => resolve(rawReader.result)
+        rawReader.onerror = () => resolve(null)
+        rawReader.readAsDataURL(file)
         return
       }
 
-      const groupIds = acceptedMemberships.map((m) => m.group_id)
-
-      // Chạy song song 3 truy vấn để tăng tốc tải trang
-      const [groupListRes, allMembersRes, recentMsgsRes] = await Promise.all([
-        supabase
-          .from('groups')
-          .select('*')
-          .in('id', groupIds)
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('group_members')
-          .select('group_id, role')
-          .in('group_id', groupIds),
-        supabase
-          .from('messages')
-          .select('group_id, content, created_at, sender_id')
-          .in('group_id', groupIds)
-          .order('created_at', { ascending: false })
-      ])
-
-      if (groupListRes.error) throw groupListRes.error
-      const groupList = groupListRes.data || []
-      const allMembers = allMembersRes.data || []
-      const recentMsgs = recentMsgsRes.data || []
-
-      const countMap = new Map()
-      for (const m of allMembers) {
-        if (m.role !== 'pending') {
-          countMap.set(m.group_id, (countMap.get(m.group_id) || 0) + 1)
-        }
-      }
-
-      const lastMsgMap = new Map()
-      for (const m of recentMsgs) {
-        if (!lastMsgMap.has(m.group_id)) {
-          lastMsgMap.set(m.group_id, m)
-        }
-      }
-
-      const formattedGroups = groupList.map((g) => ({
-        ...g,
-        id: g.id,
-        is_group: true,
-        member_count: countMap.get(g.id) || 1,
-        last_message: lastMsgMap.get(g.id)?.content || null,
-        last_message_time: lastMsgMap.get(g.id)?.created_at || null,
-        last_message_sender_id: lastMsgMap.get(g.id)?.sender_id || null,
-      }))
-
-      setGroups(formattedGroups)
-
-      try {
-        const cleanGroups = formattedGroups.slice(0, 50).map((g) => {
-          let lm = g.last_message
-          if (typeof lm === 'string') {
-            if (lm.startsWith('{')) {
-              lm = formatLastMessagePreview(g, currentUser)
-            } else if (lm.length > 100) {
-              lm = lm.slice(0, 100)
+      const reader = new FileReader()
+      reader.onload = (ev) => {
+        const rawDataUrl = ev.target?.result
+        if (!rawDataUrl) return resolve(null)
+        const img = new Image()
+        img.onload = () => {
+          try {
+            const maxDim = 1600
+            let { width, height } = img
+            if (width > maxDim || height > maxDim) {
+              if (width > height) {
+                height = Math.round((height * maxDim) / width)
+                width = maxDim
+              } else {
+                width = Math.round((width * maxDim) / height)
+                height = maxDim
+              }
             }
+            const canvas = document.createElement('canvas')
+            canvas.width = width
+            canvas.height = height
+            const ctx = canvas.getContext('2d')
+            ctx.drawImage(img, 0, 0, width, height)
+            const outMime = file.type === 'image/png' && file.size < 400 * 1024 ? 'image/png' : 'image/jpeg'
+            const compressed = canvas.toDataURL(outMime, 0.85)
+            resolve(compressed.length < rawDataUrl.length ? compressed : rawDataUrl)
+          } catch {
+            resolve(rawDataUrl)
           }
-          return { ...g, last_message: lm }
-        })
-        if (currentUser?.id) {
-          localStorage.setItem(`cloudchat_cached_groups_${currentUser.id}`, JSON.stringify(cleanGroups))
         }
-        localStorage.removeItem('cloudchat_cached_groups')
-      } catch { }
-
-      setActiveChat((current) => {
-        if (current && current.is_group) {
-          const updated = formattedGroups.find((g) => String(g.id) === String(current.id))
-          return updated ? { ...current, ...updated } : null
-        }
-        return current
-      })
-    } catch (err) {
-      console.error('Load groups error:', err)
-    }
-  }
-
-  // Tải danh sách lời mời vào nhóm đang chờ xác nhận (Supabase)
-  const loadGroupInvitations = async () => {
-    if (!currentUser?.id) return
-    try {
-      const { data: rows, error } = await supabase
-        .from('group_members')
-        .select('group_id, joined_at')
-        .eq('user_id', currentUser.id)
-        .eq('role', 'pending')
-
-      if (error) throw error
-      if (!rows || rows.length === 0) {
-        setGroupInvitations([])
-        return
+        img.onerror = () => resolve(rawDataUrl)
+        img.src = rawDataUrl
       }
-
-      const groupIds = rows.map((r) => r.group_id)
-      const { data: groupList } = await supabase
-        .from('groups')
-        .select('*')
-        .in('id', groupIds)
-
-      const groupMap = new Map((groupList || []).map((g) => [g.id, g]))
-      const creatorIds = (groupList || []).map((g) => g.creator_id).filter(Boolean)
-      const { data: creatorProfiles } = await supabase
-        .from('profiles')
-        .select('id, username, display_name')
-        .in('id', creatorIds)
-
-      const creatorMap = new Map((creatorProfiles || []).map((p) => [p.id, p]))
-
-      const enriched = rows.map((r) => {
-        const grp = groupMap.get(r.group_id) || {}
-        const creator = creatorMap.get(grp.creator_id) || {}
-        return {
-          group_id: r.group_id,
-          name: grp.name || 'Nhóm chat',
-          avatar_url: grp.avatar_url || '',
-          creator_name: creator.display_name || creator.username || 'Người dùng',
-          created_at: r.joined_at || grp.created_at,
-        }
-      })
-      setGroupInvitations(enriched)
-    } catch (err) {
-      console.error('Load group invitations error:', err)
-    }
-  }
-
-  // Đồng ý chấp nhận lời mời vào nhóm
-  const handleAcceptGroupInvitation = async (invitation) => {
-    if (!currentUser?.id || !invitation) return
-    try {
-      const { error } = await supabase
-        .from('group_members')
-        .update({ role: 'member', joined_at: new Date().toISOString() })
-        .eq('group_id', invitation.group_id)
-        .eq('user_id', currentUser.id)
-
-      if (error) throw error
-
-      await supabase.from('messages').insert({
-        group_id: invitation.group_id,
-        sender_id: currentUser.id,
-        content: `👋 ${currentUser.display_name || currentUser.username} đã chấp nhận lời mời và tham gia nhóm!`,
-        is_read: false,
-      })
-
-      showFloatingToast(`Đã tham gia nhóm "${invitation.name}"!`)
-      await loadGroupInvitations()
-      await loadGroups()
-
-      const joinedGroup = {
-        id: invitation.group_id,
-        name: invitation.name,
-        avatar_url: invitation.avatar_url,
-        is_group: true,
-      }
-      setActiveChat(joinedGroup)
-    } catch (err) {
-      alert('Lỗi chấp nhận lời mời: ' + err.message)
-    }
-  }
-
-  // Từ chối lời mời vào nhóm
-  const handleDeclineGroupInvitation = async (invitation) => {
-    if (!currentUser?.id || !invitation) return
-    try {
-      const { error } = await supabase
-        .from('group_members')
-        .delete()
-        .eq('group_id', invitation.group_id)
-        .eq('user_id', currentUser.id)
-
-      if (error) throw error
-
-      showFloatingToast('Đã từ chối lời mời vào nhóm.')
-      await loadGroupInvitations()
-    } catch (err) {
-      alert('Lỗi từ chối lời mời: ' + err.message)
-    }
-  }
-
-  // Tải chi tiết nhóm (Supabase)
-  const loadGroupDetail = async (groupId) => {
-    if (!currentUser?.id || !groupId) return
-
-    try {
-      const { data: members, error: memErr } = await supabase
-        .from('group_members')
-        .select('user_id, role, joined_at')
-        .eq('group_id', groupId)
-
-      if (memErr) throw memErr
-
-      const myMembership = (members || []).find((m) => m.user_id === currentUser.id)
-      // BẢO MẬT: Bắt buộc user phải là thành viên hợp lệ mới được xem thông tin chi tiết nhóm
-      if (!myMembership || myMembership.role === 'pending') {
-        setGroupDetailData(null)
-        return
-      }
-
-      const { data: group, error: grpErr } = await supabase
-        .from('groups')
-        .select('*')
-        .eq('id', groupId)
-        .single()
-
-      if (grpErr) throw grpErr
-
-      const acceptedMembers = (members || []).filter((m) => m.role !== 'pending')
-      const pendingMembers = (members || []).filter((m) => m.role === 'pending')
-
-      const memberCount = acceptedMembers.length
-      const isCreator = myMembership?.role === 'creator' || group?.creator_id === currentUser.id
-
-      const allUserIds = (members || []).map((m) => m.user_id)
-      const { data: profiles } = await supabase
-        .from('profiles')
-        .select('id, username, display_name, avatar_url, bio')
-        .in('id', allUserIds)
-
-      const profileMap = new Map((profiles || []).map((p) => [p.id, p]))
-
-      const formattedMembers = acceptedMembers.map((m) => {
-        const p = profileMap.get(m.user_id) || {}
-        return {
-          id: m.user_id,
-          username: p.username || 'User',
-          display_name: p.display_name || p.username || 'Thành viên',
-          avatar_url: p.avatar_url || '',
-          bio: p.bio || '',
-          role: m.role,
-          joined_at: m.joined_at,
-        }
-      })
-      // Quản trị viên và người tạo lên đầu
-      formattedMembers.sort((a, b) => {
-        if (a.role === 'creator' && b.role !== 'creator') return -1
-        if (b.role === 'creator' && a.role !== 'creator') return 1
-        if (a.role === 'admin' && b.role !== 'admin') return -1
-        if (b.role === 'admin' && a.role !== 'admin') return 1
-        return 0
-      })
-
-      const formattedPending = pendingMembers.map((m) => {
-        const p = profileMap.get(m.user_id) || {}
-        return {
-          id: m.user_id,
-          username: p.username || 'User',
-          display_name: p.display_name || p.username || 'Thành viên',
-          avatar_url: p.avatar_url || '',
-          bio: p.bio || '',
-          role: m.role,
-          joined_at: m.joined_at,
-        }
-      })
-
-      setGroupDetailData({
-        ...group,
-        is_group: true,
-        member_count: memberCount,
-        user_role: myMembership?.role || 'member',
-        is_creator: isCreator,
-        members_hidden: false,
-        members: formattedMembers,
-        pending_members: formattedPending,
-      })
-    } catch (err) {
-      console.error('Load group detail error:', err)
-    }
-  }
-
-  // Tạo nhóm chat mới (Supabase) - Khi thành lập nhóm mời thành viên thì VÀO THẲNG không cần xác nhận
-  const handleCreateGroup = async (e) => {
-    if (e) e.preventDefault()
-    const name = groupNameInput.trim()
-    if (!name) {
-      setCreateGroupError('Vui lòng nhập tên nhóm')
-      return
-    }
-
-    setCreateGroupLoading(true)
-    setCreateGroupError('')
-
-    try {
-      const totalInitial = 1 + selectedGroupMemberIds.length
-      const avatarUrl = groupAvatarInput.trim() || `https://api.dicebear.com/7.x/identicon/svg?seed=${encodeURIComponent(name)}`
-
-      const { data: newGroup, error: grpErr } = await supabase
-        .from('groups')
-        .insert({
-          name,
-          avatar_url: avatarUrl,
-          creator_id: currentUser.id,
-          is_community: 0,
-        })
-        .select()
-        .single()
-
-      if (grpErr) throw grpErr
-
-      // Người tạo nhóm nhận quyền 'creator', thành viên được chọn khi tạo nhóm có quyền 'member' NGAY không cần xác nhận
-      const memberInserts = [
-        {
-          group_id: newGroup.id,
-          user_id: currentUser.id,
-          role: 'creator',
-        },
-        ...selectedGroupMemberIds.map((uid) => ({
-          group_id: newGroup.id,
-          user_id: uid,
-          role: 'member',
-        })),
-      ]
-
-      await supabase.from('group_members').insert(memberInserts)
-
-      await supabase.from('messages').insert({
-        group_id: newGroup.id,
-        sender_id: currentUser.id,
-        content: `🎉 Nhóm "${name}" đã được tạo. Chào mừng các thành viên!`,
-        is_read: false,
-      })
-
-      showFloatingToast(`Đã tạo nhóm "${name}" thành công!`)
-      setShowCreateGroupModal(false)
-      setGroupNameInput('')
-      setGroupAvatarInput('')
-      setSelectedGroupMemberIds([])
-
-      await loadGroups()
-
-      const createdChatTarget = {
-        ...newGroup,
-        is_group: true,
-        member_count: totalInitial,
-      }
-      setActiveChat(createdChatTarget)
-    } catch (err) {
-      setCreateGroupError('Lỗi tạo nhóm: ' + err.message)
-    } finally {
-      setCreateGroupLoading(false)
-    }
-  }
-
-  // Thêm / Mời thành viên vào nhóm hiện tại (Supabase) - Phải chờ người ấy đồng ý chấp nhận vào (status: pending)
-  const handleAddMembersToGroup = async () => {
-    if (!activeChat || !activeChat.is_group) return
-    if (addMemberSelectedIds.length === 0) {
-      setAddMemberError('Vui lòng chọn ít nhất một người bạn')
-      return
-    }
-
-    setAddMemberLoading(true)
-    setAddMemberError('')
-
-    try {
-      const groupId = activeChat.id
-
-      // Kiểm tra thành viên đã có hoặc đã nhận lời mời
-      const { data: existingMembers } = await supabase.from('group_members').select('user_id').eq('group_id', groupId)
-      const existingSet = new Set((existingMembers || []).map((m) => m.user_id))
-      const toInsertIds = addMemberSelectedIds.filter((uid) => !existingSet.has(uid))
-
-      if (toInsertIds.length === 0) {
-        setAddMemberError('Tất cả những người bạn chọn đã có trong nhóm hoặc đã nhận lời mời.')
-        return
-      }
-
-      // Mời vào nhóm với role: 'pending' (chờ chấp nhận)
-      const inserts = toInsertIds.map((uid) => ({
-        group_id: groupId,
-        user_id: uid,
-        role: 'pending',
-      }))
-
-      const { error } = await supabase.from('group_members').insert(inserts)
-      if (error) throw error
-
-      showFloatingToast('Đã gửi lời mời tham gia nhóm! Đang chờ bạn bè chấp nhận.')
-      setShowAddGroupMemberModal(false)
-      setAddMemberSelectedIds([])
-      await loadGroupDetail(groupId)
-    } catch (err) {
-      setAddMemberError('Lỗi gửi lời mời: ' + err.message)
-    } finally {
-      setAddMemberLoading(false)
-    }
-  }
-
-  // Thu hồi lời mời vào nhóm đã gửi (Quản trị viên / Nhóm trưởng)
-  const handleRevokeGroupInvitation = async (pendingUser) => {
-    if (!activeChat?.is_group || !pendingUser) return
-    try {
-      const { error } = await supabase
-        .from('group_members')
-        .delete()
-        .eq('group_id', activeChat.id)
-        .eq('user_id', pendingUser.id)
-        .eq('role', 'pending')
-      if (error) throw error
-
-      showFloatingToast(`Đã thu hồi lời mời của ${pendingUser.display_name || pendingUser.username}.`)
-      await loadGroupDetail(activeChat.id)
-    } catch (err) {
-      alert('Lỗi thu hồi lời mời: ' + err.message)
-    }
-  }
-
-  // Nhóm trưởng: Đổi tên nhóm
-  const handleRenameGroup = async (e) => {
-    if (e) e.preventDefault()
-    const newName = renameGroupNameInput.trim()
-    if (!newName) return
-    if (!activeChat?.is_group || !groupDetailData?.is_creator) return
-
-    setRenameGroupLoading(true)
-    try {
-      const { error } = await supabase
-        .from('groups')
-        .update({ name: newName })
-        .eq('id', activeChat.id)
-
-      if (error) throw error
-
-      await supabase.from('messages').insert({
-        group_id: activeChat.id,
-        sender_id: currentUser.id,
-        content: `✏️ Quản trị viên đã đổi tên nhóm thành "${newName}".`,
-        is_read: false,
-      })
-
-      showFloatingToast(`Đã đổi tên nhóm thành "${newName}"!`)
-      setActiveChat((prev) => (prev ? { ...prev, name: newName } : prev))
-      setGroupDetailData((prev) => (prev ? { ...prev, name: newName } : prev))
-      setShowRenameGroupModal(false)
-      await loadGroups()
-    } catch (err) {
-      alert('Lỗi đổi tên nhóm: ' + err.message)
-    } finally {
-      setRenameGroupLoading(false)
-    }
-  }
-
-  // Nhóm trưởng: Chọn tệp ảnh đại diện cho nhóm
-  const handleGroupAvatarSelect = (e) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    if (!file.type.startsWith('image/')) {
-      alert('Vui lòng chọn tệp hình ảnh hợp lệ (PNG, JPG, WEBP,...)')
-      return
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      alert('Kích thước ảnh đại diện nhóm tối đa là 10MB!')
-      return
-    }
-    const reader = new FileReader()
-    reader.onload = (ev) => {
-      const res = ev.target?.result
-      if (res) {
-        setCropImageSource({
-          dataUrl: res,
-          fileName: file.name,
-          fileSize: file.size,
-          isGroupAvatar: true,
-        })
-      }
-    }
-    reader.readAsDataURL(file)
-    e.target.value = ''
-  }
-
-  // Nhóm trưởng: Cập nhật ảnh đại diện nhóm lên Supabase
-  const handleUpdateGroupAvatar = async (avatarUrl) => {
-    if (!activeChat?.is_group || !activeChat?.id) return
-    const groupId = activeChat.id
-    setGroupAvatarLoading(true)
-    try {
-      const { error } = await supabase
-        .from('groups')
-        .update({ avatar_url: avatarUrl })
-        .eq('id', groupId)
-
-      if (error) throw error
-
-      await supabase.from('messages').insert({
-        group_id: groupId,
-        sender_id: currentUser.id,
-        content: avatarUrl
-          ? `🖼️ ${currentUser.display_name || currentUser.username} đã cập nhật ảnh đại diện của nhóm.`
-          : `🗑️ ${currentUser.display_name || currentUser.username} đã gỡ ảnh đại diện của nhóm.`,
-        is_read: false,
-      })
-
-      setActiveChat((prev) => (prev ? { ...prev, avatar_url: avatarUrl } : prev))
-      setGroupDetailData((prev) => (prev ? { ...prev, avatar_url: avatarUrl } : prev))
-      setGroups((prev) =>
-        prev.map((g) => (String(g.id) === String(groupId) ? { ...g, avatar_url: avatarUrl } : g))
-      )
-      await loadGroups()
-    } catch (err) {
-      alert('Lỗi cập nhật ảnh đại diện nhóm: ' + err.message)
-    } finally {
-      setGroupAvatarLoading(false)
-    }
-  }
-
-  // Nhóm trưởng: Giải tán nhóm
-  const handleDisbandGroup = async () => {
-    if (!activeChat?.is_group || !groupDetailData?.is_creator) return
-
-    setDisbandGroupLoading(true)
-    try {
-      const groupId = activeChat.id
-
-      await supabase.from('messages').delete().eq('group_id', groupId)
-      await supabase.from('group_members').delete().eq('group_id', groupId)
-      const { error } = await supabase.from('groups').delete().eq('id', groupId)
-      if (error) throw error
-
-      showFloatingToast('Đã giải tán nhóm thành công.')
-      setShowDisbandConfirmModal(false)
-      setShowChatInfo(false)
-      setActiveChat(null)
-      await loadGroups()
-    } catch (err) {
-      alert('Lỗi giải tán nhóm: ' + err.message)
-    } finally {
-      setDisbandGroupLoading(false)
-    }
-  }
-
-  // Rời khỏi nhóm (Thành viên)
-  const handleLeaveGroup = async () => {
-    if (!activeChat?.is_group || !currentUser?.id) return
-    const groupId = activeChat.id
-
-    if (groupDetailData?.is_creator) {
-      alert('Bạn là nhóm trưởng (người tạo nhóm). Vui lòng chọn "Giải tán nhóm" nếu muốn đóng nhóm.')
-      return
-    }
-
-    setLeaveGroupLoading(true)
-    try {
-      const { error } = await supabase
-        .from('group_members')
-        .delete()
-        .eq('group_id', groupId)
-        .eq('user_id', currentUser.id)
-
-      if (error) throw error
-
-      await supabase.from('messages').insert({
-        group_id: groupId,
-        sender_id: currentUser.id,
-        content: `🚪 ${currentUser.display_name || currentUser.username} đã rời khỏi nhóm.`,
-        is_read: false,
-      })
-
-      showFloatingToast('Bạn đã rời khỏi nhóm.')
-      setShowLeaveGroupConfirmModal(false)
-      setShowChatInfo(false)
-      setActiveChat(null)
-      await loadGroups()
-    } catch (err) {
-      alert('Lỗi rời nhóm: ' + err.message)
-    } finally {
-      setLeaveGroupLoading(false)
-    }
-  }
-
-  // Nhóm trưởng: Loại thành viên (Kick)
-  const handleKickMember = async (memberToKick) => {
-    if (!activeChat?.is_group || !groupDetailData?.is_creator || !memberToKick) return
-    if (memberToKick.id === currentUser.id) return
-
-    try {
-      const groupId = activeChat.id
-      const { error } = await supabase
-        .from('group_members')
-        .delete()
-        .eq('group_id', groupId)
-        .eq('user_id', memberToKick.id)
-
-      if (error) throw error
-
-      await supabase.from('messages').insert({
-        group_id: groupId,
-        sender_id: currentUser.id,
-        content: `🚫 ${memberToKick.display_name || memberToKick.username} đã bị loại khỏi nhóm.`,
-        is_read: false,
-      })
-
-      showFloatingToast(`Đã loại ${memberToKick.display_name || memberToKick.username} khỏi nhóm.`)
-      setMemberToKickModal(null)
-      await loadGroupDetail(groupId)
-      await loadGroups()
-    } catch (err) {
-      alert('Lỗi loại thành viên: ' + err.message)
-    }
-  }
-
-  // Nhóm trưởng: Bổ nhiệm hoặc hạ quyền Quản trị viên
-  const handleToggleAdminRole = async (member) => {
-    if (!activeChat?.is_group || !groupDetailData?.is_creator || !member) return
-    if (member.id === currentUser.id) return
-
-    const newRole = member.role === 'admin' ? 'member' : 'admin'
-    try {
-      const groupId = activeChat.id
-      const { error } = await supabase
-        .from('group_members')
-        .update({ role: newRole })
-        .eq('group_id', groupId)
-        .eq('user_id', member.id)
-
-      if (error) throw error
-
-      const msg = newRole === 'admin'
-        ? `👑 ${member.display_name || member.username} đã được bổ nhiệm làm Quản trị viên.`
-        : `👤 ${member.display_name || member.username} đã chuyển về làm Thành viên thông thường.`
-
-      await supabase.from('messages').insert({
-        group_id: groupId,
-        sender_id: currentUser.id,
-        content: msg,
-        is_read: false,
-      })
-
-      showFloatingToast(newRole === 'admin' ? `Đã bổ nhiệm ${member.display_name || member.username} làm Quản trị viên!` : `Đã hạ quyền Quản trị viên của ${member.display_name || member.username}.`)
-      await loadGroupDetail(groupId)
-    } catch (err) {
-      alert('Lỗi cập nhật vai trò: ' + err.message)
-    }
+      reader.onerror = () => resolve(null)
+      reader.readAsDataURL(file)
+    })
   }
 
   const handleForwardMessage = async (targetFriendId, msg) => {
@@ -4239,11 +3584,10 @@ function App() {
 
     setForwardSending((prev) => ({ ...prev, [targetFriendId]: true }))
     try {
-      const isTargetGroup = groups.some((g) => String(g.id) === String(targetFriendId))
       const payload = {
         sender_id: currentUser.id,
-        receiver_id: isTargetGroup ? null : targetFriendId,
-        group_id: isTargetGroup ? targetFriendId : null,
+        receiver_id: targetFriendId,
+        group_id: null,
         content: msg.content,
         reply_to_id: null,
         is_read: false,
@@ -4267,7 +3611,6 @@ function App() {
         ])
       }
       loadFriends()
-      loadGroups()
     } catch (err) {
       console.error('Forward failed:', err)
     } finally {
@@ -4277,47 +3620,59 @@ function App() {
 
   // Handle attachment click: Mở trực tiếp bộ chọn file / camera hệ thống (hoạt động 100% trên cả PC và Mobile)
   const handleAttachmentClick = () => {
-    if (activeChat?.is_group) {
-      if (!groups.some((g) => String(g.id) === String(activeChat?.id))) {
-        showFloatingToast('Bạn chưa tham gia nhóm này!')
-        return
-      }
-    } else if (activeChat?.id !== CLOUDCHAT_BOT_ID && activeChat?.username !== 'cloudchat' && !friends.some((f) => String(f.id) === String(activeChat?.id))) {
+    if (activeChat?.id !== CLOUDCHAT_BOT_ID && activeChat?.username !== 'cloudchat' && !friends.some((f) => String(f.id) === String(activeChat?.id))) {
       showFloatingToast('Bạn cần kết bạn và được đối phương đồng ý trước khi gửi tệp tin!')
       return
     }
     fileInputRef.current?.click()
   }
 
-  // Nhận file từ Camera, Photos, hoặc Tệp tin -> Đưa vào Preview Bar thay vì tự gửi
-  const handleAttachmentFileSelected = (e) => {
+  // Nhận file từ Camera, Photos, hoặc Tệp tin -> Nén ảnh thông minh & đưa vào Preview Bar
+  const handleAttachmentFileSelected = async (e) => {
     const file = e.target.files?.[0]
     if (!file) return
     e.target.value = ''
 
-    if (file.size > 8 * 1024 * 1024) {
-      alert('Kích thước tệp tin tối đa là 8MB.')
+    if (file.size > 15 * 1024 * 1024) {
+      alert('Kích thước tệp tin tối đa là 15MB.')
+      return
+    }
+
+    const isImg = file.type.startsWith('image/')
+    const isVid = file.type.startsWith('video/')
+
+    if (isImg) {
+      const dataUrl = await compressChatImageFile(file)
+      if (!dataUrl) return
+      preloadImage(dataUrl)
+      setPendingAttachment({
+        file,
+        url: dataUrl,
+        name: file.name,
+        size: file.size,
+        type: file.type || 'image/jpeg',
+        isImage: true,
+        isVideo: false,
+      })
       return
     }
 
     const reader = new FileReader()
     reader.onload = () => {
-      const isImg = file.type.startsWith('image/')
-      const isVid = file.type.startsWith('video/')
       setPendingAttachment({
         file,
         url: reader.result,
         name: file.name,
         size: file.size,
         type: file.type || 'application/octet-stream',
-        isImage: isImg,
+        isImage: false,
         isVideo: isVid,
       })
     }
     reader.readAsDataURL(file)
   }
 
-  // Handle clipboard paste (Ctrl + V): Đưa vào Preview Bar chứ KHÔNG tự gửi
+  // Handle clipboard paste (Ctrl + V): Nén ảnh thông minh & đưa vào Preview Bar
   const handleInputPaste = async (e) => {
     const clipboardData = e.clipboardData
     if (!clipboardData || !activeChat || !currentUser?.id) return
@@ -4334,23 +3689,22 @@ function App() {
 
     if (imageFile) {
       e.preventDefault()
-      if (imageFile.size > 8 * 1024 * 1024) {
-        alert('Kích thước ảnh tối đa là 8MB.')
+      if (imageFile.size > 15 * 1024 * 1024) {
+        alert('Kích thước ảnh tối đa là 15MB.')
         return
       }
-      const reader = new FileReader()
-      reader.onload = () => {
-        setPendingAttachment({
-          file: imageFile,
-          url: reader.result,
-          name: imageFile.name || `image_${Date.now()}.png`,
-          size: imageFile.size,
-          type: imageFile.type || 'image/png',
-          isImage: true,
-          isVideo: false,
-        })
-      }
-      reader.readAsDataURL(imageFile)
+      const dataUrl = await compressChatImageFile(imageFile)
+      if (!dataUrl) return
+      preloadImage(dataUrl)
+      setPendingAttachment({
+        file: imageFile,
+        url: dataUrl,
+        name: imageFile.name || `image_${Date.now()}.jpg`,
+        size: imageFile.size,
+        type: imageFile.type || 'image/jpeg',
+        isImage: true,
+        isVideo: false,
+      })
     }
   }
 
@@ -4501,35 +3855,41 @@ function App() {
   }
 
   const sendVoicePayload = async (content) => {
-    const replyId = replyingMessage?.id || null
+    const rawReplyId = replyingMessage?.id || null
+    const safeReplyId = rawReplyId && !String(rawReplyId).startsWith('temp_') ? rawReplyId : null
     const tempId = 'temp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)
     const now = new Date().toISOString()
 
     const optimisticMsg = {
       id: tempId,
       sender_id: currentUser.id,
-      receiver_id: activeChat.is_group ? null : activeChat.id,
-      group_id: activeChat.is_group ? activeChat.id : null,
+      receiver_id: activeChat.id,
+      group_id: null,
       content,
       created_at: now,
       sender_username: currentUser.username,
       sender_name: currentUser.display_name || currentUser.username,
       sender_avatar: currentUser.avatar_url || '',
       is_optimistic: true,
-      reply_to_id: replyId ? Number(replyId) : null,
+      reply_to_id: safeReplyId,
     }
 
     userSentMessageRef.current = true
-    setMessages((current) => [...current, optimisticMsg])
+    setMessages((current) => {
+      const updated = [...current, optimisticMsg]
+      setMemoryCachedMessages(activeChat.id, updated)
+      saveMessagesToDb(activeChat.id, updated)
+      return updated
+    })
     setReplyingMessage(null)
 
     try {
       const payload = {
         sender_id: currentUser.id,
-        receiver_id: activeChat.is_group ? null : activeChat.id,
-        group_id: activeChat.is_group ? activeChat.id : null,
+        receiver_id: activeChat.id,
+        group_id: null,
         content,
-        reply_to_id: replyId ? Number(replyId) : null,
+        reply_to_id: safeReplyId,
         is_read: false,
       }
 
@@ -4537,20 +3897,23 @@ function App() {
       if (error) throw error
 
       if (data) {
-        setMessages((current) =>
-          current.map((m) =>
+        setMessages((current) => {
+          const updated = current.map((m) =>
             m.id === tempId
               ? {
                 ...data,
+                is_optimistic: false,
                 sender_username: currentUser.username,
                 sender_name: currentUser.display_name || currentUser.username,
                 sender_avatar: currentUser.avatar_url || '',
               }
               : m
           )
-        )
+          setMemoryCachedMessages(activeChat.id, updated)
+          saveMessagesToDb(activeChat.id, updated)
+          return updated
+        })
         loadFriends()
-        loadGroups()
       }
     } catch (err) {
       console.error('Send voice message error:', err)
@@ -4744,6 +4107,9 @@ function App() {
     try {
       const res = await friendsApi.getBlocks()
       if (res) {
+        if (Array.isArray(res.blockedUsers)) {
+          setBlockedUsersList(res.blockedUsers)
+        }
         if (Array.isArray(res.blockedUserIds)) {
           setBlockedUserIds(res.blockedUserIds)
           try {
@@ -4913,11 +4279,16 @@ function App() {
 
       setMessages((prev) => {
         if (activeChatRef.current?.id !== chatId) return prev
+        // Giữ lại các tin nhắn/ảnh đang gửi (is_optimistic) để không bị mất khi có nhịp đồng bộ ngầm
+        const inFlightOptimistic = prev.filter(
+          (m) => m.is_optimistic && !filteredMsgs.some((srv) => srv.content === m.content)
+        )
+        const merged = inFlightOptimistic.length > 0 ? [...filteredMsgs, ...inFlightOptimistic] : filteredMsgs
         const hasChange =
-          prev.length !== filteredMsgs.length ||
-          prev.some((m, idx) => m.is_read !== filteredMsgs[idx]?.is_read || String(m.id) !== String(filteredMsgs[idx]?.id) || m.content !== filteredMsgs[idx]?.content)
+          prev.length !== merged.length ||
+          prev.some((m, idx) => m.is_read !== merged[idx]?.is_read || String(m.id) !== String(merged[idx]?.id) || m.content !== merged[idx]?.content)
         if (!hasChange) return prev
-        return filteredMsgs
+        return merged
       })
 
       // 🚀 Caching Technology (Telegram / WhatsApp standard):
@@ -5422,10 +4793,8 @@ function App() {
     if (!currentUser?.id) return
 
     loadFriends()
-    loadGroups()
     loadFriendRequests()
     loadSentFriendRequests()
-    loadGroupInvitations()
     loadBlocks()
 
     // Heartbeat định kỳ giữ trạng thái Online (Đang hoạt động) và cập nhật last_seen
@@ -5545,7 +4914,6 @@ function App() {
           }
 
           loadFriends()
-          loadGroups()
         }
       )
       .on(
@@ -5590,21 +4958,6 @@ function App() {
       )
       .subscribe()
 
-    const groupMemberChannel = supabase
-      .channel('cloudchat-groupmembers-realtime')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'group_members' },
-        () => {
-          loadGroups()
-          loadGroupInvitations()
-          if (activeChatRef.current?.is_group) {
-            loadGroupDetail(activeChatRef.current.id)
-          }
-        }
-      )
-      .subscribe()
-
     const userStatusChannel = supabase
       .channel('cloudchat-userstatus-realtime')
       .on(
@@ -5639,7 +4992,6 @@ function App() {
       window.removeEventListener('focus', handleWindowFocus)
       supabase.removeChannel(messageChannel)
       supabase.removeChannel(friendshipChannel)
-      supabase.removeChannel(groupMemberChannel)
       supabase.removeChannel(userStatusChannel)
     }
   }, [currentUser?.id])
@@ -5668,9 +5020,7 @@ function App() {
     } else {
       loadMessages(activeChat.id, false)
     }
-    if (activeChat.is_group) {
-      loadGroupDetail(activeChat.id)
-    } else if (activeChat.id !== CLOUDCHAT_BOT_ID && activeChat.username !== 'cloudchat') {
+    if (activeChat.id !== CLOUDCHAT_BOT_ID && activeChat.username !== 'cloudchat') {
       // Làm mới trạng thái online / last_seen chính xác nhất ngay khi mở chat
       const fetchProfiles = authApi.getProfilesByIds || authApi.getUsersByIds
       if (typeof fetchProfiles === 'function') {
@@ -5688,18 +5038,12 @@ function App() {
     const interval = setInterval(() => {
       if (activeChat?.id && activeChat.id !== CLOUDCHAT_BOT_ID) {
         loadMessages(activeChat.id, true)
-        if (activeChat.is_group) {
-          loadGroupDetail(activeChat.id)
-        }
       }
     }, 30000)
 
     const handleFocus = () => {
       if (activeChat?.id && activeChat.id !== CLOUDCHAT_BOT_ID) {
         loadMessages(activeChat.id, true)
-        if (activeChat.is_group) {
-          loadGroupDetail(activeChat.id)
-        }
       }
     }
     window.addEventListener('focus', handleFocus)
@@ -5790,23 +5134,24 @@ function App() {
       }
     }
 
-    const replyId = replyingMessage?.id || null
+    const rawReplyId = replyingMessage?.id || null
+    const safeReplyId = rawReplyId && !String(rawReplyId).startsWith('temp_') ? rawReplyId : null
     const tempId = 'temp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)
     const now = new Date().toISOString()
 
-    // ⚡ OPTIMISTIC UPDATE: Đưa ngay lập tức vào state messages không chờ backend
+    // ⚡ OPTIMISTIC UPDATE: Đưa ngay lập tức vào state messages & IndexedDB không chờ backend
     const optimisticMsg = {
       id: tempId,
       sender_id: currentUser.id,
-      receiver_id: activeChat.is_group ? null : activeChat.id,
-      group_id: activeChat.is_group ? activeChat.id : null,
+      receiver_id: activeChat.id,
+      group_id: null,
       content: finalContent,
       created_at: now,
       sender_username: currentUser.username,
       sender_name: currentUser.display_name || currentUser.username,
       sender_avatar: currentUser.avatar_url || '',
       is_optimistic: true,
-      reply_to_id: replyId,
+      reply_to_id: safeReplyId,
     }
 
     userSentMessageRef.current = true
@@ -5816,6 +5161,7 @@ function App() {
     setMessages((current) => {
       const updated = [...current, optimisticMsg]
       setMemoryCachedMessages(activeChat.id, updated)
+      saveMessagesToDb(activeChat.id, updated)
       return updated
     })
     setMessage('')
@@ -5826,10 +5172,10 @@ function App() {
     try {
       const payload = {
         sender_id: currentUser.id,
-        receiver_id: activeChat.is_group ? null : activeChat.id,
-        group_id: activeChat.is_group ? activeChat.id : null,
+        receiver_id: activeChat.id,
+        group_id: null,
         content: finalContent,
-        reply_to_id: replyId ? Number(replyId) : null,
+        reply_to_id: safeReplyId,
         is_read: false,
       }
 
@@ -5858,7 +5204,6 @@ function App() {
       })
 
       loadFriends()
-      loadGroups()
     } catch (err) {
       console.error('Send message failed:', err)
       setMessages((current) => {
@@ -6186,205 +5531,268 @@ function App() {
     )
   }
 
+  // Render cột trái Showcase Smartphone tự nhiên, sắc nét cho trang Đăng nhập & Đăng ký
+  const renderAuthShowcase = (isRegister = false) => (
+    <div className="fpt-showcase-col">
+      {/* Logo Thương hiệu CloudChat */}
+      <div className="fpt-brand-header">
+        <div className="fpt-logo-group">
+          <div className="cloudchat-brand-icon">
+            <svg width="36" height="36" viewBox="0 0 32 32" fill="none">
+              <defs>
+                <linearGradient id={isRegister ? 'ccGradR' : 'ccGradL'} x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#38bdf8" />
+                  <stop offset="50%" stopColor="#6366f1" />
+                  <stop offset="100%" stopColor="#8b5cf6" />
+                </linearGradient>
+              </defs>
+              <path d="M9.5 21a6.5 6.5 0 0 1-.5-13 8 8 0 0 1 15 2.5 5.5 5.5 0 0 1 1 10.5H9.5z" fill={`url(#${isRegister ? 'ccGradR' : 'ccGradL'})`} />
+              <circle cx="12" cy="15" r="1.5" fill="#ffffff" />
+              <circle cx="16" cy="15" r="1.5" fill="#ffffff" />
+              <circle cx="20" cy="15" r="1.5" fill="#ffffff" />
+            </svg>
+          </div>
+          <span className="fpt-brand-name">CloudChat</span>
+          <span className="cloudchat-pro-badge">CLOUD</span>
+        </div>
+      </div>
+
+      {/* Slogan */}
+      <div className="fpt-slogan-wrap">
+        <h1 className="fpt-main-heading">
+          {isRegister ? authT.registerSloganMain : authT.sloganMain}
+        </h1>
+        <p className="fpt-sub-heading">
+          {isRegister ? authT.registerSloganSub : authT.sloganSub}
+        </p>
+      </div>
+
+      {/* Khu vực Smartphone Showcase 3D tự nhiên & Thẻ tính năng nổi */}
+      <div className="fpt-mockup-area">
+        <div className="fpt-mockup-glow" />
+        <div className="fpt-mockup-halo" />
+
+        {/* Thẻ tính năng nổi 1: Bảo mật */}
+        <div className="fpt-feature-pill pill-security">
+          <div className="fpt-pill-icon shield">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              <polyline points="9 12 11 14 15 10"></polyline>
+            </svg>
+          </div>
+          <div className="fpt-pill-text">
+            <strong>Bảo mật E2E</strong>
+            <span>An toàn tuyệt đối</span>
+          </div>
+        </div>
+
+        {/* Thẻ tính năng nổi 2: Tốc độ Realtime */}
+        <div className="fpt-feature-pill pill-speed">
+          <div className="fpt-pill-icon speed">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+            </svg>
+          </div>
+          <div className="fpt-pill-text">
+            <strong>Phản hồi &lt; 10ms</strong>
+            <span>Socket.IO Realtime</span>
+          </div>
+        </div>
+
+        {/* Thẻ tính năng nổi 3: Đồng bộ đám mây */}
+        <div className="fpt-feature-pill pill-cloud">
+          <div className="fpt-pill-icon cloud">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#a855f7" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path>
+            </svg>
+          </div>
+          <div className="fpt-pill-text">
+            <strong>Cloud Sync 24/7</strong>
+            <span>Đa thiết bị mượt mà</span>
+          </div>
+        </div>
+
+        {/* Thiết bị iPhone 16 Pro tỉ lệ chuẩn tự nhiên */}
+        <div className="fpt-phone-device">
+          <div className="fpt-phone-btn-left top" />
+          <div className="fpt-phone-btn-left mid" />
+          <div className="fpt-phone-btn-right" />
+
+          <div className="fpt-phone-screen">
+            {/* Dynamic Island */}
+            <div className="fpt-phone-island">
+              <span className="fpt-island-camera" />
+            </div>
+
+            {/* Status bar chuẩn iOS */}
+            <div className="fpt-phone-status-bar">
+              <span className="fpt-status-time">9:41</span>
+              <div className="fpt-phone-status-icons">
+                <svg width="14" height="10" viewBox="0 0 16 12" fill="currentColor">
+                  <rect x="1" y="8" width="2.2" height="3.5" rx="0.7" />
+                  <rect x="4.8" y="6" width="2.2" height="5.5" rx="0.7" />
+                  <rect x="8.6" y="3.5" width="2.2" height="8" rx="0.7" />
+                  <rect x="12.4" y="1" width="2.2" height="10.5" rx="0.7" />
+                </svg>
+                <svg width="13" height="10" viewBox="0 0 16 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+                  <path d="M1.5 4.5C5.2 1.3 10.8 1.3 14.5 4.5" />
+                  <path d="M4 7.2C6.4 5.1 9.6 5.1 12 7.2" />
+                  <circle cx="8" cy="10" r="1.2" fill="currentColor" stroke="none" />
+                </svg>
+                <svg width="18" height="10" viewBox="0 0 22 11" fill="none">
+                  <rect x="0.75" y="1" width="17.5" height="9" rx="2.5" stroke="currentColor" strokeWidth="1.2" />
+                  <rect x="2.5" y="2.75" width="14" height="5.5" rx="1.2" fill="#22c55e" />
+                  <path d="M19.8 3.8V7.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                </svg>
+              </div>
+            </div>
+
+            {/* App Header */}
+            <div className="fpt-phone-app-header">
+              <div className="fpt-phone-brand-left">
+                <div className="fpt-phone-avatar-circle">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="#ffffff">
+                    <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z" />
+                  </svg>
+                  <span className="online-dot" />
+                </div>
+                <div className="fpt-phone-title-group">
+                  <div className="fpt-phone-app-title">
+                    <span>CloudChat</span>
+                    <VerifiedBadge size={13} />
+                  </div>
+                  <span className="fpt-phone-app-status">Đang hoạt động</span>
+                </div>
+              </div>
+              <div className="fpt-phone-edit-icon">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 20h9"></path>
+                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                </svg>
+              </div>
+            </div>
+
+            {/* Search box */}
+            <div className="fpt-phone-search-box">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <span>{authT.mockSearch}</span>
+            </div>
+
+            {/* Filter tabs cân đối 3 mục */}
+            <div className="fpt-phone-tabs">
+              <span className="phone-tab active">{authT.mockTabAll}</span>
+              <span className="phone-tab">{authT.mockTabDirect}</span>
+              <span className="phone-tab">
+                {authT.mockTabUnread}
+                <em className="phone-tab-dot">3</em>
+              </span>
+            </div>
+
+            {/* Danh sách hội thoại mẫu chân thực */}
+            <div className="fpt-phone-chat-list">
+              <div className="fpt-mock-chat-item active-item">
+                <div className="mock-avatar-wrap">
+                  <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&auto=format&fit=crop&q=80" alt="" className="mock-chat-avatar" />
+                  <span className="mock-avatar-online" />
+                </div>
+                <div className="mock-chat-details">
+                  <div className="mock-chat-row">
+                    <span className="mock-chat-name">Lê Nguyễn Quỳnh Chi</span>
+                    <span className="mock-chat-time">vừa xong</span>
+                  </div>
+                  <div className="mock-chat-row-sub">
+                    <span className="mock-chat-sub">✓✓ {authT.mockMsg1}</span>
+                    <span className="mock-chat-badge">2</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="fpt-mock-chat-item">
+                <div className="mock-avatar-wrap">
+                  <div className="mock-chat-avatar gradient-blue">Đ</div>
+                  <span className="mock-avatar-online" />
+                </div>
+                <div className="mock-chat-details">
+                  <div className="mock-chat-row">
+                    <span className="mock-chat-name">Nguyễn Trung Đạt</span>
+                    <span className="mock-chat-time">2 phút</span>
+                  </div>
+                  <div className="mock-chat-row-sub">
+                    <span className="mock-chat-typing">{authT.mockTyping}</span>
+                    <span className="mock-chat-badge highlight">5</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="fpt-mock-chat-item">
+                <div className="mock-avatar-wrap">
+                  <img src="https://images.unsplash.com/photo-1517841905240-472988babdf9?w=120&auto=format&fit=crop&q=80" alt="" className="mock-chat-avatar" />
+                  <span className="mock-avatar-online" />
+                </div>
+                <div className="mock-chat-details">
+                  <div className="mock-chat-row">
+                    <span className="mock-chat-name">Bùi Thuý Trinh</span>
+                    <span className="mock-chat-time">14 phút</span>
+                  </div>
+                  <div className="mock-chat-row-sub">
+                    <span className="mock-chat-sub">📷 {authT.mockMsg3}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="fpt-mock-chat-item">
+                <div className="mock-avatar-wrap">
+                  <div className="mock-chat-avatar group-avatar">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="#ffffff">
+                      <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z" />
+                    </svg>
+                  </div>
+                </div>
+                <div className="mock-chat-details">
+                  <div className="mock-chat-row">
+                    <span className="mock-chat-name" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      CloudChat Bot <VerifiedBadge size={12} />
+                    </span>
+                    <span className="mock-chat-time">Hôm nay</span>
+                  </div>
+                  <div className="mock-chat-row-sub">
+                    <span className="mock-chat-sub">{authT.mockMsg2}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="fpt-mock-chat-item">
+                <div className="mock-avatar-wrap">
+                  <img src="https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=120&auto=format&fit=crop&q=80" alt="" className="mock-chat-avatar" />
+                </div>
+                <div className="mock-chat-details">
+                  <div className="mock-chat-row">
+                    <span className="mock-chat-name">Vũ Thị Hương</span>
+                    <span className="mock-chat-time">Hôm qua</span>
+                  </div>
+                  <div className="mock-chat-row-sub">
+                    <span className="mock-chat-sub">🎤 Tin nhắn thoại (0:18)</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Thanh Home Indicator iPhone */}
+            <div className="fpt-phone-home-bar" />
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+
   if (page === 'login') {
     return (
       <div className="fpt-auth-page">
         {/* CỘT TRÁI: SHOWCASE ĐIỆN THOẠI & THƯƠNG HIỆU CLOUDCHAT */}
-        <div className="fpt-showcase-col">
-          {/* Logo Thương hiệu CloudChat */}
-          <div className="fpt-brand-header">
-            <div className="fpt-logo-group">
-              <div className="cloudchat-brand-icon">
-                <svg width="36" height="36" viewBox="0 0 32 32" fill="none">
-                  <defs>
-                    <linearGradient id="ccGradL" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stopColor="#38bdf8" />
-                      <stop offset="50%" stopColor="#6366f1" />
-                      <stop offset="100%" stopColor="#8b5cf6" />
-                    </linearGradient>
-                  </defs>
-                  <path d="M9.5 21a6.5 6.5 0 0 1-.5-13 8 8 0 0 1 15 2.5 5.5 5.5 0 0 1 1 10.5H9.5z" fill="url(#ccGradL)" />
-                  <circle cx="12" cy="15" r="1.5" fill="#ffffff" />
-                  <circle cx="16" cy="15" r="1.5" fill="#ffffff" />
-                  <circle cx="20" cy="15" r="1.5" fill="#ffffff" />
-                </svg>
-              </div>
-              <span className="fpt-brand-name">CloudChat</span>
-              <span className="cloudchat-pro-badge">CLOUD</span>
-            </div>
-          </div>
-
-          {/* Slogan */}
-          <div className="fpt-slogan-wrap">
-            <h1 className="fpt-main-heading">
-              {authT.sloganMain}
-            </h1>
-            <p className="fpt-sub-heading">
-              {authT.sloganSub}
-            </p>
-          </div>
-
-          {/* Mockup iPhone & Các huy hiệu bay xung quanh */}
-          <div className="fpt-mockup-area">
-            {/* Đốm sáng tím mờ phía sau */}
-            <div className="fpt-mockup-glow" />
-
-            {/* Vòng elip quỹ đạo nét đứt & mũi tên 3D */}
-            <div className="fpt-orbit-ring">
-              <div className="fpt-orbit-pointer">
-                <svg width="34" height="34" viewBox="0 0 24 24" fill="none">
-                  <path d="M12 2L2 22L12 18L22 22L12 2Z" fill="url(#orbitArrowGrad)" stroke="rgba(255,255,255,0.4)" strokeWidth="1" />
-                  <defs>
-                    <linearGradient id="orbitArrowGrad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-                      <stop stopColor="#38bdf8" />
-                      <stop offset="0.5" stopColor="#6366f1" />
-                      <stop offset="1" stopColor="#a855f7" />
-                    </linearGradient>
-                  </defs>
-                </svg>
-              </div>
-            </div>
-
-            {/* Huy hiệu bảo mật xanh lá (🛡) */}
-            <div className="fpt-float-badge badge-shield">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                <polyline points="9 12 11 14 15 10"></polyline>
-              </svg>
-            </div>
-
-            {/* Huy hiệu gọi điện cam (📞) */}
-            <div className="fpt-float-badge badge-phone">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#f97316" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
-              </svg>
-            </div>
-
-            {/* Huy hiệu tin nhắn xanh cyan (💬) */}
-            <div className="fpt-float-badge badge-chat">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-              </svg>
-            </div>
-
-            {/* Thiết bị iPhone hiển thị màn hình Chats */}
-            <div className="fpt-phone-device">
-              {/* Dynamic Island */}
-              <div className="fpt-phone-island" />
-
-              {/* Status bar */}
-              <div className="fpt-phone-status-bar">
-                <span>9:41</span>
-                <div className="fpt-phone-status-icons">
-                  <span style={{ fontSize: 11 }}>●●●●</span>
-                  <span style={{ fontSize: 11 }}>📶</span>
-                  <span style={{ fontSize: 11 }}>🔋</span>
-                </div>
-              </div>
-
-              {/* App Header */}
-              <div className="fpt-phone-app-header">
-                <div className="fpt-phone-avatar-circle">
-                  <img src="https://cdn.auth0.com/avatars/cc.png" alt="Avatar" />
-                  <span className="online-dot" />
-                </div>
-                <div className="fpt-phone-app-title">CloudChat</div>
-                <div className="fpt-phone-edit-icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M12 20h9"></path>
-                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
-                  </svg>
-                </div>
-              </div>
-
-              {/* Search box */}
-              <div className="fpt-phone-search-box">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <circle cx="11" cy="11" r="8"></circle>
-                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                </svg>
-                <span>{authT.mockSearch}</span>
-              </div>
-
-              {/* Filter tabs */}
-              <div className="fpt-phone-tabs">
-                <span className="phone-tab active">{authT.mockTabAll}</span>
-                <span className="phone-tab">{authT.mockTabGroup}</span>
-                <span className="phone-tab">{authT.mockTabDirect}</span>
-                <span className="phone-tab">{authT.mockTabUnread}</span>
-                <span className="phone-tab">{authT.mockTabMention}</span>
-              </div>
-
-              {/* Danh sách tin nhắn mẫu trong điện thoại */}
-              <div className="fpt-phone-chat-list">
-                <div className="fpt-mock-chat-item">
-                  <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80" alt="" className="mock-chat-avatar" />
-                  <div className="mock-chat-details">
-                    <div className="mock-chat-row">
-                      <span className="mock-chat-name">Lê Nguyễn Quỳnh Chi</span>
-                      <span className="mock-chat-time">vài giây</span>
-                    </div>
-                    <div className="mock-chat-sub">{authT.mockMsg1}</div>
-                  </div>
-                </div>
-
-                <div className="fpt-mock-chat-item">
-                  <img src="https://play-lh.googleusercontent.com/KB2nVpIl14Wcg4rLapktzKqr-O6TzyYItFivTcE-vsH_0o-ACpn2VrNWpILBnsKyZNeovTJ29aicwvcDm3nd" alt="" className="mock-chat-avatar" />
-                  <div className="mock-chat-details">
-                    <div className="mock-chat-row">
-                      <span className="mock-chat-name">Nguyễn Trung Đạt</span>
-                      <span className="mock-chat-time">2 phút</span>
-                    </div>
-                    <div className="mock-chat-row-sub">
-                      <span className="mock-chat-typing">{authT.mockTyping}</span>
-                      <span className="mock-chat-badge">99+</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="fpt-mock-chat-item">
-                  <img src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS_FdV46NrjhSMaAZy7FkNGMhMhf1ZJ2Xtb2vcWu5s_Y0cv526mULCuA7Cp&s=10" alt="" className="mock-chat-avatar" />
-                  <div className="mock-chat-details">
-                    <div className="mock-chat-row">
-                      <span className="mock-chat-name">Phạm Văn Hùng</span>
-                      <span className="mock-chat-time">30 phút</span>
-                    </div>
-                    <div className="mock-chat-sub">🌄 {authT.mockMsg3}</div>
-                  </div>
-                </div>
-
-                <div className="fpt-mock-chat-item">
-                  <div className="mock-chat-avatar group-avatar">CC</div>
-                  <div className="mock-chat-details">
-                    <div className="mock-chat-row">
-                      <span className="mock-chat-name">CloudChat Global</span>
-                      <span className="mock-chat-time">2 ngày</span>
-                    </div>
-                    <div className="mock-chat-row-sub">
-                      <span className="mock-chat-typing">{authT.mockMsg2}</span>
-                      <span className="mock-chat-badge">12</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="fpt-mock-chat-item">
-                  <img src="https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=100&auto=format&fit=crop&q=80" alt="" className="mock-chat-avatar" />
-                  <div className="mock-chat-details">
-                    <div className="mock-chat-row">
-                      <span className="mock-chat-name">Vũ Thị Hương</span>
-                      <span className="mock-chat-time">5 ngày</span>
-                    </div>
-                    <div className="mock-chat-row-sub">
-                      <span className="mock-chat-sub">{authT.mockMsg1}</span>
-                      <span className="mock-chat-badge">2</span>
-                    </div>
-                  </div>
-                </div>
-
-              </div>
-            </div>
-          </div>
-        </div>
+        {renderAuthShowcase(false)}
 
         {/* CỘT PHẢI: TRẮNG TINH KHÔI VỚI FORM ĐĂNG NHẬP EMAIL + PASSWORD + GOOGLE */}
         <div className="fpt-auth-col">
@@ -6537,198 +5945,7 @@ function App() {
     return (
       <div className="fpt-auth-page">
         {/* Cột trái showcase tương tự */}
-        <div className="fpt-showcase-col">
-          <div className="fpt-brand-header">
-            <div className="fpt-logo-group">
-              <div className="cloudchat-brand-icon">
-                <svg width="36" height="36" viewBox="0 0 32 32" fill="none">
-                  <defs>
-                    <linearGradient id="ccGradR" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stopColor="#38bdf8" />
-                      <stop offset="50%" stopColor="#6366f1" />
-                      <stop offset="100%" stopColor="#8b5cf6" />
-                    </linearGradient>
-                  </defs>
-                  <path d="M9.5 21a6.5 6.5 0 0 1-.5-13 8 8 0 0 1 15 2.5 5.5 5.5 0 0 1 1 10.5H9.5z" fill="url(#ccGradR)" />
-                  <circle cx="12" cy="15" r="1.5" fill="#ffffff" />
-                  <circle cx="16" cy="15" r="1.5" fill="#ffffff" />
-                  <circle cx="20" cy="15" r="1.5" fill="#ffffff" />
-                </svg>
-              </div>
-              <span className="fpt-brand-name">CloudChat</span>
-              <span className="cloudchat-pro-badge">CLOUD</span>
-            </div>
-          </div>
-
-          <div className="fpt-slogan-wrap">
-            <h1 className="fpt-main-heading">
-              {authT.registerSloganMain}
-            </h1>
-            <p className="fpt-sub-heading">
-              {authT.registerSloganSub}
-            </p>
-          </div>
-
-          {/* Mockup iPhone & Các huy hiệu bay xung quanh */}
-          <div className="fpt-mockup-area">
-            {/* Đốm sáng tím mờ phía sau */}
-            <div className="fpt-mockup-glow" />
-
-            {/* Vòng elip quỹ đạo nét đứt & mũi tên 3D */}
-            <div className="fpt-orbit-ring">
-              <div className="fpt-orbit-pointer">
-                <svg width="34" height="34" viewBox="0 0 24 24" fill="none">
-                  <path d="M12 2L2 22L12 18L22 22L12 2Z" fill="url(#orbitArrowGradR)" stroke="rgba(255,255,255,0.4)" strokeWidth="1" />
-                  <defs>
-                    <linearGradient id="orbitArrowGradR" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-                      <stop stopColor="#38bdf8" />
-                      <stop offset="0.5" stopColor="#6366f1" />
-                      <stop offset="1" stopColor="#a855f7" />
-                    </linearGradient>
-                  </defs>
-                </svg>
-              </div>
-            </div>
-
-            {/* Huy hiệu bảo mật xanh lá (🛡) */}
-            <div className="fpt-float-badge badge-shield">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                <polyline points="9 12 11 14 15 10"></polyline>
-              </svg>
-            </div>
-
-            {/* Huy hiệu gọi điện cam (📞) */}
-            <div className="fpt-float-badge badge-phone">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#f97316" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
-              </svg>
-            </div>
-
-            {/* Huy hiệu tin nhắn xanh cyan (💬) */}
-            <div className="fpt-float-badge badge-chat">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-              </svg>
-            </div>
-
-            {/* Thiết bị iPhone hiển thị màn hình Chats */}
-            <div className="fpt-phone-device">
-              {/* Dynamic Island */}
-              <div className="fpt-phone-island" />
-
-              {/* Status bar */}
-              <div className="fpt-phone-status-bar">
-                <span>9:41</span>
-                <div className="fpt-phone-status-icons">
-                  <span style={{ fontSize: 11 }}>●●●●</span>
-                  <span style={{ fontSize: 11 }}>📶</span>
-                  <span style={{ fontSize: 11 }}>🔋</span>
-                </div>
-              </div>
-
-              {/* App Header */}
-              <div className="fpt-phone-app-header">
-                <div className="fpt-phone-avatar-circle">
-                  <img src="https://cdn.auth0.com/avatars/cc.png" alt="Avatar" />
-                  <span className="online-dot" />
-                </div>
-                <div className="fpt-phone-app-title">CloudChat</div>
-                <div className="fpt-phone-edit-icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M12 20h9"></path>
-                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
-                  </svg>
-                </div>
-              </div>
-
-              {/* Search box */}
-              <div className="fpt-phone-search-box">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <circle cx="11" cy="11" r="8"></circle>
-                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                </svg>
-                <span>{authT.mockSearch}</span>
-              </div>
-
-              {/* Filter tabs */}
-              <div className="fpt-phone-tabs">
-                <span className="phone-tab active">{authT.mockTabAll}</span>
-                <span className="phone-tab">{authT.mockTabGroup}</span>
-                <span className="phone-tab">{authT.mockTabDirect}</span>
-                <span className="phone-tab">{authT.mockTabUnread}</span>
-                <span className="phone-tab">{authT.mockTabMention}</span>
-              </div>
-
-              {/* Danh sách tin nhắn mẫu trong điện thoại */}
-              <div className="fpt-phone-chat-list">
-                <div className="fpt-mock-chat-item">
-                  <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80" alt="" className="mock-chat-avatar" />
-                  <div className="mock-chat-details">
-                    <div className="mock-chat-row">
-                      <span className="mock-chat-name">Lê Nguyễn Quỳnh Chi</span>
-                      <span className="mock-chat-time">08:30</span>
-                    </div>
-                    <div className="mock-chat-sub">{authT.mockMsg1}</div>
-                  </div>
-                </div>
-
-                <div className="fpt-mock-chat-item">
-                  <img src="https://images.unsplash.com/photo-1517841905240-472988babdf9?w=100&auto=format&fit=crop&q=80" alt="" className="mock-chat-avatar" />
-                  <div className="mock-chat-details">
-                    <div className="mock-chat-row">
-                      <span className="mock-chat-name">Bùi Thuý Trinh ⚡</span>
-                      <span className="mock-chat-time">08:06</span>
-                    </div>
-                    <div className="mock-chat-row-sub">
-                      <span className="mock-chat-typing">{authT.mockTyping}</span>
-                      <span className="mock-chat-badge">90</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="fpt-mock-chat-item">
-                  <img src="https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=100&auto=format&fit=crop&q=80" alt="" className="mock-chat-avatar" />
-                  <div className="mock-chat-details">
-                    <div className="mock-chat-row">
-                      <span className="mock-chat-name">Trịnh Hoài Ngọc 🔒</span>
-                      <span className="mock-chat-time">08:30</span>
-                    </div>
-                    <div className="mock-chat-sub">🌄 {authT.mockMsg3}</div>
-                  </div>
-                </div>
-
-                <div className="fpt-mock-chat-item">
-                  <div className="mock-chat-avatar group-avatar">CC</div>
-                  <div className="mock-chat-details">
-                    <div className="mock-chat-row">
-                      <span className="mock-chat-name">CloudChat Global 📣</span>
-                      <span className="mock-chat-time">08:06</span>
-                    </div>
-                    <div className="mock-chat-row-sub">
-                      <span className="mock-chat-typing">{authT.mockMsg2}</span>
-                      <span className="mock-chat-badge">12</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="fpt-mock-chat-item">
-                  <img src="https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=100&auto=format&fit=crop&q=80" alt="" className="mock-chat-avatar" />
-                  <div className="mock-chat-details">
-                    <div className="mock-chat-row">
-                      <span className="mock-chat-name">Vũ Thị Hương</span>
-                      <span className="mock-chat-time">08:06</span>
-                    </div>
-                    <div className="mock-chat-row-sub">
-                      <span className="mock-chat-sub">{authT.mockMsg1}</span>
-                      <span className="mock-chat-badge">2</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+        {renderAuthShowcase(true)}
 
         {/* Cột phải Form đăng ký */}
         <div className="fpt-auth-col">
@@ -7345,7 +6562,7 @@ function App() {
           </>
         ) : (
           <>
-            {/* Folders / Tabs Bar (Pill style matching user screenshot) */}
+            {/* Folders / Tabs Bar (Đồng bộ 3 tab: Tất cả, Bạn bè, Lời mời) */}
             <div className="tg-folders-bar">
               <button
                 className={`tg-folder-tab ${folderTab === 'all' ? 'active' : ''}`}
@@ -7358,130 +6575,203 @@ function App() {
                 onClick={() => setFolderTab('friends')}
               >
                 <span>Bạn bè</span>
+                {friends.length > 0 && <span className="tg-tab-badge subtle">{friends.length}</span>}
               </button>
-              {friendRequests.length > 0 && (
-                <button
-                  className={`tg-folder-tab ${folderTab === 'requests' ? 'active' : ''}`}
-                  onClick={() => setFolderTab('requests')}
-                >
-                  <span>Lời mời</span>
+              <button
+                className={`tg-folder-tab ${folderTab === 'requests' ? 'active' : ''}`}
+                onClick={() => {
+                  setFolderTab('requests')
+                  loadFriendRequests()
+                  loadSentFriendRequests()
+                }}
+              >
+                <span>Lời mời</span>
+                {friendRequests.length > 0 && (
                   <span className="tg-tab-badge danger">{friendRequests.length}</span>
-                </button>
-              )}
+                )}
+              </button>
             </div>
 
             {/* Chat / Friends / Requests List */}
             <div className="tg-chat-list">
               {folderTab === 'requests' ? (
-                friendRequests.length > 0 ? (
-                  <div className="tg-friend-requests-list">
-                    {/* Danh sách lời mời kết bạn */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '2px 6px 6px' }}>
-                      <span style={{ fontSize: 12, fontWeight: 600, color: '#8b96a7', textTransform: 'uppercase', letterSpacing: 0.3 }}>
-                        📥 Lời mời kết bạn ({friendRequests.length})
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          loadSentFriendRequests()
-                          setFriendRequestsModalTab('sent')
-                          setShowFriendRequestsModal(true)
-                            }}
-                            style={{
-                              background: 'transparent',
-                              border: 'none',
-                              color: '#8774e1',
-                              fontSize: 12,
-                              cursor: 'pointer',
-                              fontWeight: 600,
-                              padding: '2px 4px',
-                            }}
-                            title="Xem và thu hồi lời mời bạn đã gửi"
-                          >
-                            Đã gửi ({sentFriendRequests.length}) ↗
-                          </button>
-                        </div>
-                        {friendRequests.map((req) => {
-                          const reqName = req.display_name || req.username
-                          return (
-                            <div className="tg-friend-req-card" key={req.id}>
-                              <div className="tg-friend-req-user">
-                                <div
-                                  className="tg-avatar sm"
-                                  style={{
-                                    background: !req.avatar_url
-                                      ? getAvatarGradient(req.user_id || req.username)
-                                      : undefined,
-                                  }}
-                                >
-                                  {req.avatar_url ? (
-                                    <img
-                                      src={req.avatar_url}
-                                      alt=""
-                                      className="avatar-img"
-                                      onError={(e) => {
-                                        e.currentTarget.style.display = 'none'
-                                      }}
-                                    />
-                                  ) : (
-                                    getFriendInitials(reqName)
-                                  )}
-                                </div>
-                                <div className="tg-friend-req-info">
-                                  <div className="tg-friend-req-top">
-                                    <span className="tg-friend-req-name" title={reqName}>
-                                      {reqName}
-                                    </span>
-                                    <span className="tg-friend-req-time">
-                                      {formatChatListTime(req.created_at)}
-                                    </span>
-                                  </div>
-                                  <span className="tg-friend-req-uname">@{req.username}</span>
-                                  {req.bio && <p className="tg-friend-req-bio">{req.bio}</p>}
-                                </div>
-                              </div>
-
-                              <div className="tg-friend-req-actions">
-                                <button
-                                  className="tg-req-accept-btn"
-                                  onClick={() => handleAcceptFriendRequest(req.id)}
-                                >
-                                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                                    <polyline points="20 6 9 17 4 12"></polyline>
-                                  </svg>
-                                  Đồng ý
-                                </button>
-                                <button
-                                  className="tg-req-reject-btn"
-                                  onClick={() => handleRejectFriendRequest(req.id)}
-                                >
-                                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                                    <line x1="18" y1="6" x2="6" y2="18"></line>
-                                    <line x1="6" y1="6" x2="18" y2="18"></line>
-                                  </svg>
-                                  Từ chối
-                                </button>
-                              </div>
-                            </div>
-                          )
-                        })}
-                  </div>
-                ) : (
-                  <div className="tg-empty-list">
-                    <div style={{ fontSize: 32, marginBottom: 8 }}>📬</div>
-                    <p>Không có lời mời nào</p>
-                    <span style={{ fontSize: 12, color: '#727e90', display: 'block', maxWidth: 220, margin: '4px auto 0' }}>
-                      Khi có người gửi lời mời, bạn có thể đồng ý hoặc từ chối tại đây.
-                    </span>
+                <div className="tg-friend-requests-list">
+                  {/* Thanh chuyển đổi Đã nhận / Đã gửi đồng bộ ngay trong tab */}
+                  <div className="tg-requests-subtabs">
                     <button
-                      className="secondary-button"
-                      style={{ marginTop: 14, fontSize: 12, padding: '7px 14px' }}
-                      onClick={() => handleOpenAddFriendModal()}
+                      type="button"
+                      className={`tg-req-subtab-btn ${friendRequestsModalTab !== 'sent' ? 'active' : ''}`}
+                      onClick={() => setFriendRequestsModalTab('received')}
                     >
-                      + Thêm bạn bè mới
+                      <span>Đã nhận</span>
+                      <span className={`tg-req-subtab-count ${friendRequests.length > 0 ? 'has-items' : ''}`}>
+                        {friendRequests.length}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`tg-req-subtab-btn ${friendRequestsModalTab === 'sent' ? 'active' : ''}`}
+                      onClick={() => {
+                        setFriendRequestsModalTab('sent')
+                        loadSentFriendRequests()
+                      }}
+                    >
+                      <span>Đã gửi</span>
+                      <span className="tg-req-subtab-count">{sentFriendRequests.length}</span>
                     </button>
                   </div>
-                )
+
+                  {friendRequestsModalTab === 'sent' ? (
+                    sentFriendRequests.length > 0 ? (
+                      sentFriendRequests.map((req) => {
+                        const reqName = req.display_name || req.username
+                        return (
+                          <div className="tg-friend-req-card" key={req.id}>
+                            <div className="tg-friend-req-user">
+                              <div
+                                className="tg-avatar sm"
+                                style={{
+                                  background: !req.avatar_url
+                                    ? getAvatarGradient(req.friend_id || req.username)
+                                    : undefined,
+                                }}
+                              >
+                                {req.avatar_url ? (
+                                  <img
+                                    src={req.avatar_url}
+                                    alt=""
+                                    className="avatar-img"
+                                    onError={(e) => {
+                                      e.currentTarget.style.display = 'none'
+                                    }}
+                                  />
+                                ) : (
+                                  getFriendInitials(reqName)
+                                )}
+                              </div>
+                              <div className="tg-friend-req-info">
+                                <div className="tg-friend-req-top">
+                                  <span className="tg-friend-req-name" title={reqName}>
+                                    {reqName}
+                                  </span>
+                                  <span className="tg-friend-req-time">
+                                    {formatChatListTime(req.created_at)}
+                                  </span>
+                                </div>
+                                <span className="tg-friend-req-uname">@{req.username}</span>
+                                <span className="tg-friend-req-status-tag">Đang chờ xác nhận</span>
+                              </div>
+                            </div>
+                            <div className="tg-friend-req-actions">
+                              <button
+                                className="tg-req-reject-btn"
+                                style={{ width: '100%' }}
+                                onClick={() => handleCancelFriendRequest(req.id)}
+                              >
+                                Thu hồi lời mời
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })
+                    ) : (
+                      <div className="tg-empty-list">
+                        <div style={{ fontSize: 32, marginBottom: 8 }}>📤</div>
+                        <p>Chưa gửi lời mời nào</p>
+                        <span style={{ fontSize: 12, color: '#727e90', display: 'block', maxWidth: 220, margin: '4px auto 0' }}>
+                          Các lời mời kết bạn bạn đã gửi đang chờ đối phương đồng ý sẽ hiển thị ở đây.
+                        </span>
+                        <button
+                          className="secondary-button"
+                          style={{ marginTop: 14, fontSize: 12, padding: '7px 14px' }}
+                          onClick={() => handleOpenAddFriendModal()}
+                        >
+                          + Tìm & kết bạn mới
+                        </button>
+                      </div>
+                    )
+                  ) : friendRequests.length > 0 ? (
+                    friendRequests.map((req) => {
+                      const reqName = req.display_name || req.username
+                      return (
+                        <div className="tg-friend-req-card" key={req.id}>
+                          <div className="tg-friend-req-user">
+                            <div
+                              className="tg-avatar sm"
+                              style={{
+                                background: !req.avatar_url
+                                  ? getAvatarGradient(req.user_id || req.username)
+                                  : undefined,
+                              }}
+                            >
+                              {req.avatar_url ? (
+                                <img
+                                  src={req.avatar_url}
+                                  alt=""
+                                  className="avatar-img"
+                                  onError={(e) => {
+                                    e.currentTarget.style.display = 'none'
+                                  }}
+                                />
+                              ) : (
+                                getFriendInitials(reqName)
+                              )}
+                            </div>
+                            <div className="tg-friend-req-info">
+                              <div className="tg-friend-req-top">
+                                <span className="tg-friend-req-name" title={reqName}>
+                                  {reqName}
+                                </span>
+                                <span className="tg-friend-req-time">
+                                  {formatChatListTime(req.created_at)}
+                                </span>
+                              </div>
+                              <span className="tg-friend-req-uname">@{req.username}</span>
+                              {req.bio && <p className="tg-friend-req-bio">{req.bio}</p>}
+                            </div>
+                          </div>
+
+                          <div className="tg-friend-req-actions">
+                            <button
+                              className="tg-req-accept-btn"
+                              onClick={() => handleAcceptFriendRequest(req.id)}
+                            >
+                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                                <polyline points="20 6 9 17 4 12"></polyline>
+                              </svg>
+                              Đồng ý
+                            </button>
+                            <button
+                              className="tg-req-reject-btn"
+                              onClick={() => handleRejectFriendRequest(req.id)}
+                            >
+                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                                <line x1="18" y1="6" x2="6" y2="18"></line>
+                                <line x1="6" y1="6" x2="18" y2="18"></line>
+                              </svg>
+                              Từ chối
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })
+                  ) : (
+                    <div className="tg-empty-list">
+                      <div style={{ fontSize: 32, marginBottom: 8 }}>📬</div>
+                      <p>Không có lời mời kết bạn mới</p>
+                      <span style={{ fontSize: 12, color: '#727e90', display: 'block', maxWidth: 220, margin: '4px auto 0' }}>
+                        Khi có người gửi lời mời, bạn có thể đồng ý hoặc từ chối ngay tại đây.
+                      </span>
+                      <button
+                        className="secondary-button"
+                        style={{ marginTop: 14, fontSize: 12, padding: '7px 14px' }}
+                        onClick={() => handleOpenAddFriendModal()}
+                      >
+                        + Thêm bạn bè mới
+                      </button>
+                    </div>
+                  )}
+                </div>
               ) : folderTab === 'all' ? (
                 allChatsSorted.length > 0 ? (
                   <>
@@ -7578,18 +6868,9 @@ function App() {
                               </svg>
                             </button>
 
-                            {/* Dropdown Menu 3 chấm: Ghim chat, Ẩn chat, Thêm nhóm */}
+                            {/* Dropdown Menu 3 chấm: Ghim chat, Ẩn chat */}
                             {isMenuOpen && (
                               <div className="tg-chat-context-menu" onClick={(e) => e.stopPropagation()}>
-                                {!isGroup && (
-                                  <button
-                                    type="button"
-                                    className="tg-chat-menu-action highlight"
-                                    onClick={(e) => handleStartGroupWithFriend(item, e)}
-                                  >
-                                    <span>Thêm nhóm mới (+)</span>
-                                  </button>
-                                )}
                                 <button
                                   type="button"
                                   className="tg-chat-menu-action"
@@ -7701,6 +6982,11 @@ function App() {
                                     {getFriendName(friend)}
                                   </span>
                                 </div>
+                                <div className="tg-chat-bottom">
+                                  <span className="tg-chat-preview" style={{ color: friend.is_online ? '#22c55e' : undefined, fontSize: 12 }}>
+                                    {friend.is_online ? 'Đang hoạt động' : `@${friend.username}`}
+                                  </span>
+                                </div>
                               </div>
                             </button>
 
@@ -7725,13 +7011,6 @@ function App() {
                               {/* Dropdown Menu 3 chấm */}
                               {isMenuOpen && (
                                 <div className="tg-chat-context-menu" onClick={(e) => e.stopPropagation()}>
-                                  <button
-                                    type="button"
-                                    className="tg-chat-menu-action highlight"
-                                    onClick={(e) => handleStartGroupWithFriend(friend, e)}
-                                  >
-                                    <span>Thêm nhóm mới (+)</span>
-                                  </button>
                                   <button
                                     type="button"
                                     className="tg-chat-menu-action"
@@ -9999,11 +9278,13 @@ function App() {
                   ) : (
                     <div className="tg-blocked-list-container" style={{ marginBottom: '16px' }}>
                       {blockedUserIds.map((bId) => {
-                        const targetUser = friends.find((f) => String(f.id) === String(bId)) || {
-                          id: bId,
-                          display_name: 'Người dùng ' + String(bId).slice(0, 6),
-                          username: 'user_' + String(bId).slice(0, 6),
-                        }
+                        const targetUser =
+                          blockedUsersList.find((u) => String(u.id) === String(bId)) ||
+                          friends.find((f) => String(f.id) === String(bId)) || {
+                            id: bId,
+                            display_name: 'Người dùng ' + String(bId).slice(0, 6),
+                            username: 'user_' + String(bId).slice(0, 6),
+                          }
                         const name = targetUser.display_name || targetUser.username
                         return (
                           <div className="tg-blocked-card-item" key={bId}>

@@ -47,11 +47,30 @@ router.get('/', authenticateToken, async (req, res) => {
       lastMsgMap.set(String(msg.partner_id), msg)
     }
 
+    // Lược bỏ chuỗi Base64 nặng hàng MB khỏi last_message ở danh sách bạn bè để tăng tốc 99% phản hồi API
+    const summarizeLastMessage = (rawContent) => {
+      if (!rawContent || typeof rawContent !== 'string' || !rawContent.startsWith('{')) {
+        return rawContent
+      }
+      try {
+        const parsed = JSON.parse(rawContent)
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.isImage) return JSON.stringify({ isImage: true, caption: parsed.caption || '' })
+          if (parsed.isVoice) return JSON.stringify({ isVoice: true, duration: parsed.duration || 0 })
+          if (parsed.isVideo) return JSON.stringify({ isVideo: true, fileName: parsed.fileName || '', caption: parsed.caption || '' })
+          if (parsed.isAttachment) return JSON.stringify({ isAttachment: true, fileName: parsed.fileName || '', caption: parsed.caption || '' })
+        }
+      } catch {
+        // Không phải JSON, giữ nguyên
+      }
+      return rawContent
+    }
+
     const friendsWithLastMsg = friends.map((friend) => {
       const lastMsg = lastMsgMap.get(String(friend.id))
       return {
         ...friend,
-        last_message: lastMsg ? lastMsg.content : null,
+        last_message: lastMsg ? summarizeLastMessage(lastMsg.content) : null,
         last_message_time: lastMsg ? lastMsg.created_at : null,
         last_message_sender_id: lastMsg ? lastMsg.sender_id : null,
       }

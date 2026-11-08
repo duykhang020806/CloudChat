@@ -45,10 +45,23 @@ export const createListenerClient = async (channelName, onNotification) => {
   }
 }
 
-// Hàm phát tín hiệu đồng bộ cho các server Backend khác (PostgreSQL NOTIFY an toàn chuẩn tham số)
+// Hàm phát tín hiệu đồng bộ cho các server Backend khác (PostgreSQL NOTIFY an toàn chuẩn tham số, vượt giới hạn 8KB cho ảnh/file)
 export const broadcastNotification = async (channelName, data) => {
   try {
-    await pool.query('SELECT pg_notify($1, $2)', [channelName, JSON.stringify(data)])
+    let payloadStr = JSON.stringify(data)
+    if (Buffer.byteLength(payloadStr, 'utf8') > 7000) {
+      if (channelName === 'new_message' && data?.id) {
+        payloadStr = JSON.stringify({
+          id: data.id,
+          sender_id: data.sender_id,
+          receiver_id: data.receiver_id,
+          _fetchFromDb: true,
+        })
+      } else {
+        return
+      }
+    }
+    await pool.query('SELECT pg_notify($1, $2)', [channelName, payloadStr])
   } catch (err) {
     console.error(`[PostgreSQL NOTIFY] Error broadcasting on channel: ${channelName}`, err.message)
   }
