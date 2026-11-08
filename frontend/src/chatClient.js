@@ -631,40 +631,41 @@ export const chatClient = {
   // ==========================================================================
   channel: (channelName) => {
     const socket = getSocket() || initSocket()
+    const boundHandlers = []
+    const bind = (event, handler) => {
+      socket.on(event, handler)
+      boundHandlers.push([event, handler])
+    }
 
     const channelObj = {
+      _socket: socket,
+      _handlers: boundHandlers,
       on: (eventType, filter, callback) => {
         if (!socket) return channelObj
 
         if (filter?.table === 'messages') {
-          socket.on('new_message', (msg) => {
+          bind('new_message', (msg) => {
             callback({ eventType: 'INSERT', new: msg })
           })
-          socket.on('message_revoked', (msg) => {
+          bind('message_revoked', (msg) => {
             callback({ eventType: 'UPDATE', new: msg })
           })
         }
 
         if (filter?.table === 'friendships') {
-          socket.on('incoming_friend_request', (req) => {
+          bind('incoming_friend_request', (req) => {
             callback({ eventType: 'INSERT', new: req })
           })
-          socket.on('friendship_updated', (f) => {
+          bind('friendship_updated', (f) => {
             callback({ eventType: 'UPDATE', new: f })
           })
-          socket.on('block_updated', (b) => {
+          bind('block_updated', (b) => {
             callback({ eventType: 'UPDATE', new: b })
           })
         }
 
-        if (filter?.table === 'group_members') {
-          socket.on('group_updated', (g) => {
-            callback({ eventType: 'UPDATE', new: g })
-          })
-        }
-
         if (filter?.table === 'users' || filter?.table === 'profiles') {
-          socket.on('user_status_changed', (status) => {
+          bind('user_status_changed', (status) => {
             callback({
               eventType: 'UPDATE',
               new: {
@@ -691,7 +692,10 @@ export const chatClient = {
   },
 
   removeChannel: (channel) => {
-    // Không cần hủy socket connection, chỉ unbind listeners
+    // Giữ kết nối socket, chỉ gỡ các listener của channel này để tránh nhân đôi sự kiện
+    if (!channel?._socket || !Array.isArray(channel._handlers)) return
+    channel._handlers.forEach(([event, handler]) => channel._socket.off(event, handler))
+    channel._handlers.length = 0
   },
 }
 

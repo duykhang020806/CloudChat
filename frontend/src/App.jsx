@@ -3,7 +3,7 @@ import QRCode from 'qrcode'
 import jsQR from 'jsqr'
 import './App.css'
 import { chatClient as supabase } from './chatClient'
-import { authApi, friendsApi, messagesApi } from './api.js'
+import { authApi, friendsApi, messagesApi, getSocket } from './api.js'
 import { getAppleEmojiUrl, renderWithAppleEmoji } from './appleEmoji.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import {
@@ -4354,9 +4354,9 @@ function App() {
   const handleAcceptFriendRequest = async (friendshipId) => {
     try {
       await friendsApi.acceptRequest(friendshipId)
+      setFriendRequests((prev) => prev.filter((r) => String(r.id) !== String(friendshipId) && String(r.user_id) !== String(friendshipId)))
       showFloatingToast('Đã chấp nhận lời mời kết bạn!')
-      await loadFriends()
-      await loadFriendRequests()
+      await Promise.allSettled([loadFriends(), loadFriendRequests()])
     } catch (err) {
       console.error('Accept friend error:', err)
       showFloatingToast('Không thể chấp nhận lời mời: ' + (err.message || 'Lỗi'))
@@ -4366,6 +4366,7 @@ function App() {
   const handleRejectFriendRequest = async (friendshipId) => {
     try {
       await friendsApi.rejectRequest(friendshipId)
+      setFriendRequests((prev) => prev.filter((r) => String(r.id) !== String(friendshipId) && String(r.user_id) !== String(friendshipId)))
       showFloatingToast('Đã từ chối lời mời kết bạn')
       await loadFriendRequests()
     } catch (err) {
@@ -4788,6 +4789,13 @@ function App() {
     }
   }, [])
 
+  // Tab "Lời mời" chỉ hiển thị khi có lời mời mới -> hết lời mời thì tự chuyển về danh sách bạn bè
+  useEffect(() => {
+    if (folderTab === 'requests' && friendRequests.length === 0) {
+      setFolderTab('friends')
+    }
+  }, [folderTab, friendRequests.length])
+
   // Supabase Realtime WebSocket Subscription (Tin nhắn & Bạn bè)
   useEffect(() => {
     if (!currentUser?.id) return
@@ -4805,8 +4813,34 @@ function App() {
 
     const handleWindowFocus = () => {
       authApi.heartbeat().catch(() => {})
+      syncFriendState()
     }
     window.addEventListener('focus', handleWindowFocus)
+
+    // Đồng bộ danh sách bạn bè & lời mời (dùng khi socket kết nối lại hoặc làm phương án dự phòng)
+    let friendSyncInFlight = false
+    function syncFriendState() {
+      if (friendSyncInFlight) return
+      friendSyncInFlight = true
+      Promise.allSettled([loadFriends(), loadFriendRequests(), loadSentFriendRequests()]).finally(() => {
+        friendSyncInFlight = false
+      })
+    }
+
+    // Phương án dự phòng: nếu WebSocket bị gián đoạn (ALB / proxy), vẫn tự cập nhật sau tối đa 15 giây
+    const friendSyncTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') syncFriendState()
+    }, 15000)
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') syncFriendState()
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+
+    // Khi socket kết nối lại (mất mạng, đổi instance backend), đồng bộ ngay để không lỡ sự kiện
+    const realtimeSocket = getSocket()
+    const handleSocketReconnect = () => syncFriendState()
+    realtimeSocket?.on('connect', handleSocketReconnect)
 
     const messageChannel = supabase
       .channel('cloudchat-messages-realtime')
@@ -4949,10 +4983,13 @@ function App() {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'friendships' },
-        () => {
-          loadFriends()
-          loadFriendRequests()
-          loadSentFriendRequests()
+        (payload) => {
+          const evt = payload?.new || {}
+          // Người gửi lời mời nhận thông báo ngay khi đối phương đồng ý
+          if (evt.accepted && evt.userA && String(evt.userA) === String(currentUser.id)) {
+            showFloatingToast('Lời mời kết bạn của bạn đã được chấp nhận! 🎉')
+          }
+          syncFriendState()
           loadBlocks()
         }
       )
@@ -4989,7 +5026,10 @@ function App() {
 
     return () => {
       clearInterval(heartbeatTimer)
+      clearInterval(friendSyncTimer)
       window.removeEventListener('focus', handleWindowFocus)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      realtimeSocket?.off('connect', handleSocketReconnect)
       supabase.removeChannel(messageChannel)
       supabase.removeChannel(friendshipChannel)
       supabase.removeChannel(userStatusChannel)
@@ -6577,19 +6617,20 @@ function App() {
                 <span>Bạn bè</span>
                 {friends.length > 0 && <span className="tg-tab-badge subtle">{friends.length}</span>}
               </button>
-              <button
-                className={`tg-folder-tab ${folderTab === 'requests' ? 'active' : ''}`}
-                onClick={() => {
-                  setFolderTab('requests')
-                  loadFriendRequests()
-                  loadSentFriendRequests()
-                }}
-              >
-                <span>Lời mời</span>
-                {friendRequests.length > 0 && (
+              {friendRequests.length > 0 && (
+                <button
+                  className={`tg-folder-tab tg-folder-tab-enter ${folderTab === 'requests' ? 'active' : ''}`}
+                  onClick={() => {
+                    setFolderTab('requests')
+                    setFriendRequestsModalTab('received')
+                    loadFriendRequests()
+                    loadSentFriendRequests()
+                  }}
+                >
+                  <span>Lời mời</span>
                   <span className="tg-tab-badge danger">{friendRequests.length}</span>
-                )}
-              </button>
+                </button>
+              )}
             </div>
 
             {/* Chat / Friends / Requests List */}

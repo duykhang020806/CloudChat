@@ -280,25 +280,32 @@ export const uploadApi = {
 // 6. REALTIME WEBSOCKET (SOCKET.IO CLIENT)
 // ============================================================================
 let socketInstance = null
+let socketToken = ''
 
 export const initSocket = (token) => {
   const authToken = token || getToken()
   if (!authToken) return null
 
-  if (socketInstance && socketInstance.connected) {
+  // Tái sử dụng socket hiện có (kể cả khi đang kết nối / tự kết nối lại) để không bị mất listener realtime
+  if (socketInstance && socketToken === authToken) {
+    if (!socketInstance.connected && !socketInstance.active) socketInstance.connect()
     return socketInstance
   }
 
+  // Token thay đổi (đăng nhập tài khoản khác) -> đóng socket cũ
+  if (socketInstance) {
+    socketInstance.disconnect()
+    socketInstance = null
+  }
+
+  socketToken = authToken
   socketInstance = io(API_BASE_URL, {
     auth: { token: authToken },
     transports: ['websocket', 'polling'],
     reconnection: true,
-    reconnectionAttempts: 10,
+    reconnectionAttempts: Infinity,
     reconnectionDelay: 1000,
-  })
-
-  socketInstance.on('connect', () => {
-    console.log('[Socket] Connected to AWS ALB:', socketInstance.id)
+    reconnectionDelayMax: 5000,
   })
 
   socketInstance.on('connect_error', (err) => {
@@ -314,6 +321,7 @@ export const disconnectSocket = () => {
   if (socketInstance) {
     socketInstance.disconnect()
     socketInstance = null
+    socketToken = ''
   }
 }
 

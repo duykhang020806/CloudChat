@@ -190,6 +190,7 @@ router.post('/request', authenticateToken, async (req, res) => {
           broadcastNotification('friend_accepted', {
             userA: rel.user_id,
             userB: rel.friend_id,
+            accepted: true,
           })
         } catch {}
         return res.json({ message: 'Đã chấp nhận kết bạn thành công', request: acceptRes.rows[0], status: 'accepted' })
@@ -276,6 +277,7 @@ router.put('/accept/:id', authenticateToken, async (req, res) => {
     broadcastNotification('friend_accepted', {
       userA: rel.user_id,
       userB: rel.friend_id,
+      accepted: true,
     })
 
     res.json({ message: 'Đã chấp nhận kết bạn', friendship: rel })
@@ -302,6 +304,16 @@ const handleRejectOrCancel = async (req, res) => {
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Không tìm thấy lời mời kết bạn' })
     }
+
+    // Báo realtime cho cả 2 phía để danh sách lời mời / bạn bè tự cập nhật
+    const removed = result.rows[0]
+    try {
+      broadcastNotification('friend_removed', {
+        userA: removed.user_id,
+        userB: removed.friend_id,
+        removed: true,
+      })
+    } catch {}
 
     res.json({ message: 'Đã xử lý hủy / từ chối lời mời kết bạn' })
   } catch (err) {

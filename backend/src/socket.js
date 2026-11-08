@@ -137,6 +137,11 @@ export const setupSocketServer = (httpServer, corsOrigin) => {
     io.to(`user_${data.userB}`).emit('friendship_updated', data)
   })
 
+  createListenerClient('friend_removed', (data) => {
+    io.to(`user_${data.userA}`).emit('friendship_updated', data)
+    io.to(`user_${data.userB}`).emit('friendship_updated', data)
+  })
+
   createListenerClient('user_blocked', (data) => {
     io.to(`user_${data.blockerId}`).emit('block_updated', data)
     io.to(`user_${data.blockedId}`).emit('block_updated', data)
