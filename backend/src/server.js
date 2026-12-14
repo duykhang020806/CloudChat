@@ -1,7 +1,6 @@
 import express from 'express'
 import http from 'http'
 import cors from 'cors'
-import path from 'path'
 import dotenv from 'dotenv'
 import os from 'os'
 
@@ -11,12 +10,15 @@ import { setupSocketServer } from './socket.js'
 import authRoutes from './routes/auth.js'
 import friendsRoutes from './routes/friends.js'
 import messagesRoutes from './routes/messages.js'
-import uploadRoutes from './routes/upload.js'
+import uploadRoutes, { downloadRoutes } from './routes/upload.js'
 
 dotenv.config()
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   throw new Error('JWT_SECRET must be set to a new random value of at least 32 characters')
+}
+if (process.env.NODE_ENV === 'production' && !process.env.GOOGLE_CLIENT_ID) {
+  throw new Error('GOOGLE_CLIENT_ID is required in production')
 }
 
 const allowedOrigins = (process.env.CORS_ORIGIN || '')
@@ -28,10 +30,12 @@ if (process.env.NODE_ENV === 'production' && (!allowedOrigins.length || allowedO
 }
 
 const app = express()
+// ALB appends the actual client IP as the rightmost X-Forwarded-For value.
+app.set('trust proxy', 1)
 const server = http.createServer(app)
 const PORT = process.env.PORT || 5000
 
-// Middlewares bảo mật & CORS linh hoạt, an toàn
+// Middlewares b?o m?t & CORS linh ho?t, an to�n
 app.use((req, res, next) => {
   res.setHeader('X-Backend-Host', os.hostname())
   res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -53,16 +57,8 @@ app.use(
 app.use(express.json({ limit: '25mb' }))
 app.use(express.urlencoded({ extended: true, limit: '25mb' }))
 
-// Phục vụ tệp tĩnh trong uploads kèm HTTP Security Headers chống XSS
-app.use(
-  '/uploads',
-  (req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff')
-    res.setHeader('Content-Security-Policy', "default-src 'none'; media-src 'self'; img-src 'self' data:;")
-    next()
-  },
-  express.static(path.join(process.cwd(), 'uploads'))
-)
+// Ph?c v? t?p tinh trong uploads k�m HTTP Security Headers ch?ng XSS
+app.use('/uploads', downloadRoutes)
 
 // ===========================================================================
 // Liveness is for ALB/ASG. A shared RDS outage must not cause every EC2 node
@@ -82,13 +78,13 @@ const checkReadiness = async (req, res) => {
 app.get('/ready', checkReadiness)
 app.get('/health', checkReadiness)
 
-// Định tuyến API
+// D?nh tuy?n API
 app.use('/api/auth', authRoutes)
 app.use('/api/friends', friendsRoutes)
 app.use('/api/messages', messagesRoutes)
 app.use('/api/upload', uploadRoutes)
 
-// Trang gốc kiểm tra
+// Trang g?c ki?m tra
 app.get('/', (req, res) => {
   res.json({
     name: 'CloudChat Distributed Backend API',
@@ -98,10 +94,10 @@ app.get('/', (req, res) => {
   })
 })
 
-// Khởi tạo WebSocket Realtime Server
+// Kh?i t?o WebSocket Realtime Server
 setupSocketServer(server, allowedOrigins)
 
-// Khởi chạy máy chủ
+// Kh?i ch?y m�y ch?
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`=======================================================`)
   console.log(` CloudChat Backend is running on port: ${PORT}`)

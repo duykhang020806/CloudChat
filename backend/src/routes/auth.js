@@ -1,15 +1,16 @@
 import express from 'express'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
+import { randomBytes } from 'node:crypto'
 import { pool, broadcastNotification } from '../db.js'
 import { authenticateToken } from '../middleware/auth.js'
 
 const router = express.Router()
 
-// Chống Brute-Force / Spam đăng nhập & đăng ký (tối đa 25 lần / 5 phút trên mỗi IP)
+// Ch?ng Brute-Force / Spam dang nh?p & dang ky (t?i da 25 l?n / 5 ph�t tr�n m?i IP)
 const authAttemptTracker = new Map()
 const rateLimitAuth = (req, res, next) => {
-  const ip = req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown'
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown'
   const now = Date.now()
   const windowMs = 5 * 60 * 1000
   const record = authAttemptTracker.get(ip)
@@ -19,12 +20,12 @@ const rateLimitAuth = (req, res, next) => {
   }
   record.count += 1
   if (record.count > 25) {
-    return res.status(429).json({ error: 'Quá nhiều yêu cầu xác thực. Vui lòng thử lại sau ít phút.' })
+    return res.status(429).json({ error: 'Qu� nhi?u y�u c?u x�c th?c. Vui l�ng th? l?i sau �t ph�t.' })
   }
   next()
 }
 
-// Hàm sinh JWT token (thời hạn 30 ngày, thuật toán HS256 chuẩn)
+// H�m sinh JWT token (th?i h?n 30 ng�y, thu?t to�n HS256 chu?n)
 const generateToken = (user) => {
   return jwt.sign(
     { id: user.id, username: user.username, email: user.email },
@@ -33,27 +34,27 @@ const generateToken = (user) => {
   )
 }
 
-// 1. Đăng ký tài khoản
+// 1. Dang ky t�i kho?n
 router.post('/register', rateLimitAuth, async (req, res) => {
   try {
     const { email, password, display_name } = req.body
     let { username } = req.body
 
     if (!email || !password) {
-      return res.status(400).json({ error: 'Vui lòng cung cấp đầy đủ email và mật khẩu' })
+      return res.status(400).json({ error: 'Vui l�ng cung c?p d?y d? email v� m?t kh?u' })
     }
 
     const cleanEmail = email.toLowerCase().trim()
 
-    // 1. Kiểm tra định dạng Email theo chuẩn RFC
+    // 1. Ki?m tra d?nh d?ng Email theo chu?n RFC
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     if (!emailRegex.test(cleanEmail)) {
-      return res.status(400).json({ error: 'Địa chỉ email không đúng định dạng hợp lệ' })
+      return res.status(400).json({ error: 'D?a ch? email kh�ng d�ng d?nh d?ng h?p l?' })
     }
 
-    // 2. Chuẩn hóa hoặc tự động sinh Username an toàn từ email
+    // 2. Chu?n h�a ho?c t? d?ng sinh Username an to�n t? email
     let cleanUsername = (username || cleanEmail.split('@')[0]).toLowerCase().trim()
-    // Nếu username truyền vào chứa @ (do client truyền nhầm email) hoặc chứa ký tự đặc biệt -> làm sạch
+    // N?u username truy?n v�o ch?a @ (do client truy?n nh?m email) ho?c ch?a ky t? d?c bi?t -> l�m s?ch
     if (cleanUsername.includes('@') || !/^[a-zA-Z0-9_]{3,30}$/.test(cleanUsername)) {
       cleanUsername = cleanUsername.split('@')[0].replace(/[^a-z0-9_]/g, '')
     }
@@ -64,21 +65,21 @@ router.post('/register', rateLimitAuth, async (req, res) => {
       cleanUsername = cleanUsername.slice(0, 30)
     }
 
-    // 3. Kiểm tra độ dài mật khẩu (tối thiểu 6 ký tự)
+    // 3. Ki?m tra d? d�i m?t kh?u (t?i thi?u 6 ky t?)
     if (typeof password !== 'string' || password.length < 6) {
-      return res.status(400).json({ error: 'Mật khẩu phải có độ dài tối thiểu từ 6 ký tự trở lên' })
+      return res.status(400).json({ error: 'M?t kh?u ph?i c� d? d�i t?i thi?u t? 6 ky t? tr? l�n' })
     }
 
-    // Kiểm tra email đã tồn tại chưa
+    // Ki?m tra email da t?n t?i chua
     const existingEmail = await pool.query(
       'SELECT id FROM users WHERE email = $1',
       [cleanEmail]
     )
     if (existingEmail.rows.length > 0) {
-      return res.status(400).json({ error: 'Email này đã được sử dụng' })
+      return res.status(400).json({ error: 'Email n�y da du?c s? d?ng' })
     }
 
-    // Kiểm tra username đã tồn tại chưa, nếu trùng thì tự động thêm số ngẫu nhiên duy nhất
+    // Ki?m tra username da t?n t?i chua, n?u tr�ng th� t? d?ng th�m s? ng?u nhi�n duy nh?t
     let finalUsername = cleanUsername
     const existingUname = await pool.query(
       'SELECT id FROM users WHERE username = $1',
@@ -88,13 +89,13 @@ router.post('/register', rateLimitAuth, async (req, res) => {
       finalUsername = `${cleanUsername.slice(0, 24)}_${Math.floor(100 + Math.random() * 900)}`
     }
 
-    // Hash mật khẩu
+    // Hash m?t kh?u
     const salt = await bcrypt.genSalt(10)
     const passwordHash = await bcrypt.hash(password, salt)
 
     const finalDisplayName = display_name?.trim() || cleanUsername
 
-    // Chèn người dùng vào CSDL
+    // Ch�n ngu?i d�ng v�o CSDL
     const result = await pool.query(
       `INSERT INTO users (email, username, password_hash, display_name, is_online, last_seen)
        VALUES ($1, $2, $3, $4, true, CURRENT_TIMESTAMP)
@@ -108,21 +109,21 @@ router.post('/register', rateLimitAuth, async (req, res) => {
     res.status(201).json({
       user: newUser,
       token,
-      message: 'Đăng ký tài khoản thành công',
+      message: 'Dang ky t�i kho?n th�nh c�ng',
     })
   } catch (err) {
     console.error('Register error:', err)
-    res.status(500).json({ error: 'Lỗi máy chủ khi đăng ký tài khoản' })
+    res.status(500).json({ error: 'L?i m�y ch? khi dang ky t�i kho?n' })
   }
 })
 
-// 2. Đăng nhập tài khoản
+// 2. Dang nh?p t�i kho?n
 router.post('/login', rateLimitAuth, async (req, res) => {
   try {
-    const { login, password } = req.body // login có thể là email hoặc username
+    const { login, password } = req.body // login c� th? l� email ho?c username
 
     if (!login || !password) {
-      return res.status(400).json({ error: 'Vui lòng nhập tài khoản (email/username) và mật khẩu' })
+      return res.status(400).json({ error: 'Vui l�ng nh?p t�i kho?n (email/username) v� m?t kh?u' })
     }
 
     const cleanLogin = login.toLowerCase().trim()
@@ -132,19 +133,19 @@ router.post('/login', rateLimitAuth, async (req, res) => {
       [cleanLogin]
     )
 
-    // Thông báo lỗi chung thống nhất để chống tấn công dò quét tài khoản (Username Enumeration)
+    // Th�ng b�o l?i chung th?ng nh?t d? ch?ng t?n c�ng d� qu�t t�i kho?n (Username Enumeration)
     if (result.rows.length === 0) {
-      return res.status(400).json({ error: 'Tài khoản hoặc mật khẩu không chính xác' })
+      return res.status(400).json({ error: 'T�i kho?n ho?c m?t kh?u kh�ng ch�nh x�c' })
     }
 
     const user = result.rows[0]
     const isMatch = await bcrypt.compare(password, user.password_hash)
 
     if (!isMatch) {
-      return res.status(400).json({ error: 'Tài khoản hoặc mật khẩu không chính xác' })
+      return res.status(400).json({ error: 'T�i kho?n ho?c m?t kh?u kh�ng ch�nh x�c' })
     }
 
-    // Cập nhật trạng thái online
+    // C?p nh?t tr?ng th�i online
     await pool.query(
       'UPDATE users SET is_online = true, last_seen = CURRENT_TIMESTAMP WHERE id = $1',
       [user.id]
@@ -152,52 +153,55 @@ router.post('/login', rateLimitAuth, async (req, res) => {
     user.is_online = true
     user.last_seen = new Date().toISOString()
 
-    // Xóa password_hash trước khi trả về
+    // X�a password_hash tru?c khi tr? v?
     delete user.password_hash
 
     const token = generateToken(user)
 
-    // Phát tín hiệu User Online cho các backend server khác
+    // Ph�t t�n hi?u User Online cho c�c backend server kh�c
     broadcastNotification('user_status', { userId: user.id, isOnline: true })
 
     res.json({
       user,
       token,
-      message: 'Đăng nhập thành công',
+      message: 'Dang nh?p th�nh c�ng',
     })
   } catch (err) {
     console.error('Login error:', err)
-    res.status(500).json({ error: 'Lỗi máy chủ khi đăng nhập' })
+    res.status(500).json({ error: 'L?i m�y ch? khi dang nh?p' })
   }
 })
 
-// 2b. Đăng nhập / Đăng ký nhanh bằng Google OAuth
-router.post('/google', async (req, res) => {
+// 2b. Dang nh?p / Dang ky nhanh b?ng Google OAuth
+router.post('/google', rateLimitAuth, async (req, res) => {
   try {
     const { credential, access_token } = req.body
 
     if (!credential && !access_token) {
-      return res.status(400).json({ error: 'Thiếu Google credential hoặc access_token' })
+      return res.status(400).json({ error: 'Thi?u Google credential ho?c access_token' })
     }
 
     let email = null
     let name = null
     let picture = null
 
-    // 1. Xác thực ID Token (Google Identity Services)
-    const expectedClientId = process.env.GOOGLE_CLIENT_ID || '535880022872-nbm39vgt0kfoj920m3i48uh8mgh5hbrk.apps.googleusercontent.com'
+    // 1. X�c th?c ID Token (Google Identity Services)
+    const expectedClientId = process.env.GOOGLE_CLIENT_ID
     if (credential) {
       try {
         const googleRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${credential}`)
         if (googleRes.ok) {
           const gData = await googleRes.json()
-          // Xác thực audience để chống giả mạo token từ ứng dụng khác
-          if (gData.aud === expectedClientId) {
+          // X�c th?c audience d? ch?ng gi? m?o token t? ?ng d?ng kh�c
+          if (gData.aud === expectedClientId &&
+              (!gData.azp || gData.azp === expectedClientId) &&
+              (gData.email_verified === true || gData.email_verified === 'true') &&
+              gData.email) {
             email = gData.email?.toLowerCase().trim()
             name = gData.name || gData.given_name || email.split('@')[0]
             picture = gData.picture || null
           } else {
-            console.warn(`[OAuth Warning] Mismatched Google Client ID: received ${gData.aud}`)
+            console.warn('[OAuth Warning] Google ID token claims rejected')
           }
         }
       } catch (e) {
@@ -205,17 +209,27 @@ router.post('/google', async (req, res) => {
       }
     }
 
-    // 2. Fallback xác thực Access Token (Google OAuth 2.0 Popup)
+    // 2. Fallback x�c th?c Access Token (Google OAuth 2.0 Popup)
     if (!email && access_token) {
       try {
-        const googleRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-          headers: { Authorization: `Bearer ${access_token}` },
-        })
-        if (googleRes.ok) {
-          const gData = await googleRes.json()
-          email = gData.email?.toLowerCase().trim()
-          name = gData.name || gData.given_name || email.split('@')[0]
-          picture = gData.picture || null
+        const tokenRes = await fetch(`https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(access_token)}`)
+        if (tokenRes.ok) {
+          const tokenData = await tokenRes.json()
+          const clientMatches = tokenData.azp === expectedClientId &&
+            (!tokenData.aud || tokenData.aud === expectedClientId)
+          if (clientMatches) {
+            const googleRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+              headers: { Authorization: `Bearer ${access_token}` },
+            })
+            if (googleRes.ok) {
+              const gData = await googleRes.json()
+              if ((gData.email_verified === true || gData.email_verified === 'true') && gData.email) {
+                email = gData.email.toLowerCase().trim()
+                name = gData.name || gData.given_name || email.split('@')[0]
+                picture = gData.picture || null
+              }
+            }
+          }
         }
       } catch (e) {
         console.warn('Google access_token validation error:', e)
@@ -223,15 +237,15 @@ router.post('/google', async (req, res) => {
     }
 
     if (!email) {
-      return res.status(401).json({ error: 'Token Google không hợp lệ hoặc đã hết hạn' })
+      return res.status(401).json({ error: 'Token Google kh�ng h?p l? ho?c da h?t h?n' })
     }
 
-    // 2. Kiểm tra xem người dùng đã tồn tại trong CSDL chưa
+    // 2. Ki?m tra xem ngu?i d�ng da t?n t?i trong CSDL chua
     let userResult = await pool.query('SELECT * FROM users WHERE email = $1', [email])
     let user = null
 
     if (userResult.rows.length === 0) {
-      // Người dùng mới: Tự tạo username duy nhất
+      // Ngu?i d�ng m?i: T? t?o username duy nh?t
       let baseUsername = email.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '')
       if (baseUsername.length < 3) baseUsername = 'user_' + Math.floor(Math.random() * 10000)
 
@@ -241,9 +255,9 @@ router.post('/google', async (req, res) => {
         finalUsername = `${baseUsername}_${Math.floor(Math.random() * 1000)}`
       }
 
-      // Tạo password ngẫu nhiên được mã hóa cho tài khoản OAuth
+      // T?o password ng?u nhi�n du?c ma h�a cho t�i kho?n OAuth
       const salt = await bcrypt.genSalt(10)
-      const randomPassword = Math.random().toString(36).slice(-10) + Date.now()
+      const randomPassword = randomBytes(32).toString('base64url')
       const passwordHash = await bcrypt.hash(randomPassword, salt)
 
       const insertRes = await pool.query(
@@ -255,7 +269,7 @@ router.post('/google', async (req, res) => {
       user = insertRes.rows[0]
     } else {
       user = userResult.rows[0]
-      // Cập nhật trạng thái online và avatar nếu chưa có
+      // C?p nh?t tr?ng th�i online v� avatar n?u chua c�
       await pool.query(
         `UPDATE users
          SET is_online = true,
@@ -269,7 +283,7 @@ router.post('/google', async (req, res) => {
       delete user.password_hash
     }
 
-    // 3. Sinh token JWT của CloudChat
+    // 3. Sinh token JWT c?a CloudChat
     user.provider = 'google'
     user.is_oauth = true
     const token = generateToken(user)
@@ -278,15 +292,15 @@ router.post('/google', async (req, res) => {
     res.json({
       user,
       token,
-      message: 'Đăng nhập Google thành công',
+      message: 'Dang nh?p Google th�nh c�ng',
     })
   } catch (err) {
     console.error('Google Auth error:', err)
-    res.status(500).json({ error: 'Lỗi xác thực Google' })
+    res.status(500).json({ error: 'L?i x�c th?c Google' })
   }
 })
 
-// 3. Lấy thông tin tài khoản hiện tại (Session check)
+// 3. L?y th�ng tin t�i kho?n hi?n t?i (Session check)
 router.get('/me', authenticateToken, async (req, res) => {
   try {
     await pool.query(
@@ -301,7 +315,7 @@ router.get('/me', authenticateToken, async (req, res) => {
     )
 
     if (result.rows.length === 0) {
-      return res.status(404).json({ error: 'Không tìm thấy thông tin tài khoản' })
+      return res.status(404).json({ error: 'Kh�ng t�m th?y th�ng tin t�i kho?n' })
     }
 
     const u = result.rows[0]
@@ -313,11 +327,11 @@ router.get('/me', authenticateToken, async (req, res) => {
 
     res.json({ user: u })
   } catch (err) {
-    res.status(500).json({ error: 'Lỗi kiểm tra phiên đăng nhập' })
+    res.status(500).json({ error: 'L?i ki?m tra phi�n dang nh?p' })
   }
 })
 
-// 4. Cập nhật hồ sơ cá nhân & mật khẩu
+// 4. C?p nh?t h? so c� nh�n & m?t kh?u
 router.put('/profile', authenticateToken, async (req, res) => {
   try {
     const { display_name, bio, avatar_url, gender, dob, password } = req.body
@@ -327,7 +341,7 @@ router.put('/profile', authenticateToken, async (req, res) => {
 
     if (password !== undefined && password !== null && password !== '') {
       if (typeof password !== 'string' || password.length < 6) {
-        return res.status(400).json({ error: 'Mật khẩu mới phải có độ dài tối thiểu 6 ký tự' })
+        return res.status(400).json({ error: 'M?t kh?u m?i ph?i c� d? d�i t?i thi?u 6 ky t?' })
       }
       const salt = await bcrypt.genSalt(10)
       const passwordHash = await bcrypt.hash(password, salt)
@@ -355,14 +369,14 @@ router.put('/profile', authenticateToken, async (req, res) => {
       u.is_oauth = isGoogle
     }
 
-    res.json({ user: u, message: 'Cập nhật hồ sơ thành công' })
+    res.json({ user: u, message: 'C?p nh?t h? so th�nh c�ng' })
   } catch (err) {
     console.error('Update profile error:', err)
-    res.status(500).json({ error: 'Lỗi cập nhật hồ sơ' })
+    res.status(500).json({ error: 'L?i c?p nh?t h? so' })
   }
 })
 
-// 5. Đăng xuất
+// 5. Dang xu?t
 router.post('/logout', authenticateToken, async (req, res) => {
   try {
     await pool.query(
@@ -370,13 +384,13 @@ router.post('/logout', authenticateToken, async (req, res) => {
       [req.user.id]
     )
     broadcastNotification('user_status', { userId: req.user.id, isOnline: false })
-    res.json({ message: 'Đăng xuất thành công' })
+    res.json({ message: 'Dang xu?t th�nh c�ng' })
   } catch (err) {
-    res.status(500).json({ error: 'Lỗi đăng xuất' })
+    res.status(500).json({ error: 'L?i dang xu?t' })
   }
 })
 
-// 6. Tìm kiếm người dùng (Hỗ trợ tìm theo username, display_name hoặc email)
+// 6. T�m ki?m ngu?i d�ng (H? tr? t�m theo username, display_name ho?c email)
 router.get('/search', authenticateToken, async (req, res) => {
   try {
     const q = (req.query.q || '').trim()
@@ -395,11 +409,11 @@ router.get('/search', authenticateToken, async (req, res) => {
     res.json({ users: result.rows })
   } catch (err) {
     console.error('Search users error:', err)
-    res.status(500).json({ error: 'Lỗi tìm kiếm người dùng' })
+    res.status(500).json({ error: 'L?i t�m ki?m ngu?i d�ng' })
   }
 })
 
-// 7. Lấy danh sách profiles theo danh sách ID
+// 7. L?y danh s�ch profiles theo danh s�ch ID
 router.post('/by-ids', authenticateToken, async (req, res) => {
   try {
     const { ids } = req.body
@@ -415,11 +429,11 @@ router.post('/by-ids', authenticateToken, async (req, res) => {
     res.json({ users: result.rows })
   } catch (err) {
     console.error('Get profiles error:', err)
-    res.status(500).json({ error: 'Lỗi truy vấn thông tin người dùng' })
+    res.status(500).json({ error: 'L?i truy v?n th�ng tin ngu?i d�ng' })
   }
 })
 
-// 8. Heartbeat định kỳ giữ trạng thái Online (Đang hoạt động) và cập nhật last_seen
+// 8. Heartbeat d?nh k? gi? tr?ng th�i Online (Dang ho?t d?ng) v� c?p nh?t last_seen
 router.post('/heartbeat', authenticateToken, async (req, res) => {
   try {
     const currentUserId = req.user.id
@@ -431,7 +445,7 @@ router.post('/heartbeat', authenticateToken, async (req, res) => {
     broadcastNotification('user_status', { userId: currentUserId, isOnline: true, lastSeen: now })
     res.json({ ok: true, is_online: true, last_seen: now })
   } catch (err) {
-    res.status(500).json({ error: 'Lỗi cập nhật heartbeat' })
+    res.status(500).json({ error: 'L?i c?p nh?t heartbeat' })
   }
 })
 
