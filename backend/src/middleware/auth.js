@@ -9,7 +9,7 @@ export const authenticateToken = (req, res, next) => {
     return res.status(401).json({ error: 'Chưa đăng nhập hoặc thiếu token xác thực' })
   }
 
-  const secret = process.env.JWT_SECRET || 'cloudchat_super_secure_jwt_token_secret_key_2026'
+  const secret = process.env.JWT_SECRET
 
   jwt.verify(token, secret, { algorithms: ['HS256'] }, async (err, decoded) => {
     if (err || !decoded?.id) {

@@ -28,7 +28,7 @@ const rateLimitAuth = (req, res, next) => {
 const generateToken = (user) => {
   return jwt.sign(
     { id: user.id, username: user.username, email: user.email },
-    process.env.JWT_SECRET || 'cloudchat_super_secure_jwt_token_secret_key_2026',
+    process.env.JWT_SECRET,
     { algorithm: 'HS256', expiresIn: '30d' }
   )
 }

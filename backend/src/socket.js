@@ -5,7 +5,7 @@ import { pool, createListenerClient, broadcastNotification } from './db.js'
 export const setupSocketServer = (httpServer, corsOrigin) => {
   const io = new Server(httpServer, {
     cors: {
-      origin: corsOrigin || '*',
+      origin: corsOrigin,
       methods: ['GET', 'POST'],
       credentials: true,
     },
@@ -22,7 +22,7 @@ export const setupSocketServer = (httpServer, corsOrigin) => {
 
     jwt.verify(
       token,
-      process.env.JWT_SECRET || 'cloudchat_super_secure_jwt_token_secret_key_2026',
+      process.env.JWT_SECRET,
       { algorithms: ['HS256'] },
       async (err, decoded) => {
         if (err || !decoded?.id) return next(new Error('Authentication error: Invalid token'))
