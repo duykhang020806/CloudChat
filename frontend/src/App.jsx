@@ -1,9 +1,66 @@
 import { useEffect, useLayoutEffect, useRef, useState, useMemo } from 'react'
-import QRCode from 'qrcode'
-import jsQR from 'jsqr'
+import {
+  ArrowLeft,
+  BadgeCheck,
+  Ban,
+  Camera,
+  Check,
+  CheckCheck,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Cloud,
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
+  File,
+  FileArchive,
+  FileSpreadsheet,
+  FileText,
+  Forward,
+  Image as ImageIcon,
+  Inbox,
+  Info,
+  Link2,
+  Lock,
+  LogOut,
+  Mail,
+  Megaphone,
+  Menu,
+  MessageSquare,
+  Mic,
+  Monitor,
+  Moon,
+  MoreHorizontal,
+  MoreVertical,
+  Paperclip,
+  Pause,
+  Pencil,
+  Pin,
+  Play,
+  Plus,
+  Reply,
+  RotateCcw,
+  RotateCw,
+  Search,
+  Send,
+  Settings,
+  ShieldCheck,
+  Sun,
+  Trash2,
+  User,
+  UserPlus,
+  Users,
+  Video,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react'
 import './App.css'
 import { chatClient as supabase } from './chatClient'
 import { authApi, friendsApi, messagesApi, getSocket } from './api.js'
+import { mergeHistoryWithEvents } from './messageHistory.js'
 import { getAppleEmojiUrl, renderWithAppleEmoji } from './appleEmoji.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import {
@@ -757,17 +814,8 @@ function VoicePlayer({ audioUrl, duration }) {
   return (
     <div className="tg-voice-player">
       <audio ref={audioRef} src={audioUrl} preload="metadata" />
-      <button type="button" className={`tg-voice-play-btn ${isPlaying ? 'playing' : ''}`} onClick={togglePlay}>
-        {isPlaying ? (
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-            <rect x="6" y="4" width="4" height="16" rx="1" />
-            <rect x="14" y="4" width="4" height="16" rx="1" />
-          </svg>
-        ) : (
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-            <polygon points="5 3 19 12 5 21 5 3" />
-          </svg>
-        )}
+      <button type="button" className={`tg-voice-play-btn ${isPlaying ? 'playing' : ''}`} onClick={togglePlay} aria-label={isPlaying ? 'Tạm dừng' : 'Phát'}>
+        {isPlaying ? <Pause size={15} strokeWidth={2.2} fill="currentColor" /> : <Play size={15} strokeWidth={2.2} fill="currentColor" />}
       </button>
       <div className="tg-voice-body">
         <div className="tg-voice-waveform">
@@ -808,50 +856,11 @@ function getFileBadgeType(name, type) {
 
 function getFileIconSvg(name, type) {
   const badge = getFileBadgeType(name, type)
-  if (badge === 'docx') {
-    return (
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-        <polyline points="14 2 14 8 20 8"></polyline>
-        <line x1="16" y1="13" x2="8" y2="13"></line>
-        <line x1="16" y1="17" x2="8" y2="17"></line>
-      </svg>
-    )
-  }
-  if (badge === 'xlsx') {
-    return (
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-        <polyline points="14 2 14 8 20 8"></polyline>
-        <line x1="8" y1="13" x2="16" y2="17"></line>
-        <line x1="16" y1="13" x2="8" y2="17"></line>
-      </svg>
-    )
-  }
-  if (badge === 'pdf') {
-    return (
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-        <polyline points="14 2 14 8 20 8"></polyline>
-        <path d="M10 12h1a2 2 0 1 0 0-4h-1v8"></path>
-      </svg>
-    )
-  }
-  if (badge === 'zip') {
-    return (
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-        <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
-        <line x1="12" y1="22.08" x2="12" y2="12"></line>
-      </svg>
-    )
-  }
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path>
-      <polyline points="13 2 13 9 20 9"></polyline>
-    </svg>
-  )
+  if (badge === 'docx') return <FileText size={20} strokeWidth={1.85} />
+  if (badge === 'xlsx') return <FileSpreadsheet size={20} strokeWidth={1.85} />
+  if (badge === 'pdf') return <FileText size={20} strokeWidth={1.85} />
+  if (badge === 'zip') return <FileArchive size={20} strokeWidth={1.85} />
+  return <File size={20} strokeWidth={1.85} />
 }
 
 function parseAttachment(content) {
@@ -1119,6 +1128,7 @@ function processWallpaperFile(file) {
 
 // Tạo mã QR Code có lồng Avatar người dùng ở trung tâm với độ phân giải cao
 async function createQrCodeWithAvatar(text, avatarUrl, username) {
+  const { default: QRCode } = await import('qrcode')
   const canvas = document.createElement('canvas')
   await QRCode.toCanvas(canvas, text, {
     width: 320,
@@ -1271,8 +1281,7 @@ const AUTH_TRANSLATIONS = {
     brandBadge: 'CLOUD',
     sloganMain: 'Kết nối mọi khoảng cách, hiệu suất không giới hạn !',
     sloganSub: 'CloudChat - Nền tảng giao tiếp đám mây bảo mật & tức thì',
-    loginTitle: 'Đăng nhập CloudChat',
-    loginSubtitle: 'Sử dụng tài khoản email và mật khẩu để tiếp tục',
+    loginTitle: 'Đăng nhập',
     emailLabel: 'Email tài khoản',
     emailPlaceholder: 'Nhập Email của bạn',
     passwordLabel: 'Mật khẩu',
@@ -1287,8 +1296,7 @@ const AUTH_TRANSLATIONS = {
     signUpNow: 'Đăng ký ngay',
     registerSloganMain: 'Tạo tài khoản mới, bắt đầu kết nối tức thì !',
     registerSloganSub: 'Gia nhập không gian trò chuyện đám mây thế hệ mới',
-    registerTitle: 'Tạo tài khoản CloudChat',
-    registerSubtitle: 'Đăng ký tài khoản để bắt đầu trải nghiệm',
+    registerTitle: 'Tạo tài khoản',
     displayNameLabel: 'Tên hiển thị',
     displayNamePlaceholder: 'Ví dụ: Nguyễn Văn A',
     registerEmailLabel: 'Email đăng ký',
@@ -1316,8 +1324,7 @@ const AUTH_TRANSLATIONS = {
     brandBadge: 'CLOUD',
     sloganMain: 'Connecting Every Distance, Limitless Performance !',
     sloganSub: 'CloudChat - Next-generation secure cloud messaging',
-    loginTitle: 'Sign in to CloudChat',
-    loginSubtitle: 'Enter your email and password to access workspace',
+    loginTitle: 'Sign in',
     emailLabel: 'Account Email',
     emailPlaceholder: 'Enter your email',
     passwordLabel: 'Password',
@@ -1332,8 +1339,7 @@ const AUTH_TRANSLATIONS = {
     signUpNow: 'Sign up now',
     registerSloganMain: 'Create a new account, connect instantly !',
     registerSloganSub: 'Join the next-generation secure cloud workspace',
-    registerTitle: 'Create CloudChat Account',
-    registerSubtitle: 'Register an account to start your journey',
+    registerTitle: 'Create account',
     displayNameLabel: 'Display Name',
     displayNamePlaceholder: 'e.g. Duy Khang',
     registerEmailLabel: 'Email Address',
@@ -1396,19 +1402,7 @@ function CustomDobSelect({ value, options, onChange, placeholder = '' }) {
         onClick={() => setIsOpen((prev) => !prev)}
       >
         <span>{displayLabel}</span>
-        <svg
-          className={`custom-dob-chevron ${isOpen ? 'rotate' : ''}`}
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <polyline points="6 9 12 15 18 9"></polyline>
-        </svg>
+        <ChevronDown size={14} strokeWidth={2.2} className={`custom-dob-chevron ${isOpen ? 'rotate' : ''}`} />
       </button>
 
       {isOpen && (
@@ -1427,9 +1421,7 @@ function CustomDobSelect({ value, options, onChange, placeholder = '' }) {
                 <span>{opt.label}</span>
                 {isSelected && (
                   <span className="custom-dob-option-check">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="20 6 9 17 4 12"></polyline>
-                    </svg>
+                    <Check size={14} strokeWidth={2.5} color="var(--cc-accent-text)" />
                   </span>
                 )}
               </div>
@@ -1455,19 +1447,11 @@ export function VerifiedBadge({ size = 16, style = {} }) {
         justifyContent: 'center',
         marginLeft: 4,
         verticalAlign: 'middle',
+        color: 'var(--cc-accent-text)',
         ...style,
       }}
     >
-      <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-        <circle cx="12" cy="12" r="10" fill="#2563eb" />
-        <path
-          d="M8.5 12.5l2.5 2.5 5-5"
-          stroke="#ffffff"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
+      <BadgeCheck size={size} strokeWidth={2.2} />
     </span>
   )
 }
@@ -1601,8 +1585,8 @@ function AvatarCropModal({ imageSource, onApply, onCancel }) {
         {/* Tiêu đề & nút đóng theo đúng ảnh mẫu */}
         <div className="modal-header tg-crop-header">
           <h3 className="tg-crop-title">Chỉnh sửa Hình ảnh</h3>
-          <button className="modal-close-button" onClick={onCancel} title="Đóng">
-            ✕
+          <button className="modal-close-button" onClick={onCancel} title="Đóng" aria-label="Đóng">
+            <X size={18} strokeWidth={1.85} />
           </button>
         </div>
 
@@ -1640,12 +1624,9 @@ function AvatarCropModal({ imageSource, onApply, onCancel }) {
             className="tg-crop-icon-btn"
             onClick={() => setZoom((z) => Math.max(1, +(z - 0.2).toFixed(2)))}
             title="Thu nhỏ"
+            aria-label="Thu nhỏ"
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="3" width="18" height="18" rx="2" />
-              <circle cx="8.5" cy="8.5" r="1.5" />
-              <polyline points="21 15 16 10 5 21" />
-            </svg>
+            <ZoomOut size={17} strokeWidth={1.85} />
           </button>
 
           <input
@@ -1663,12 +1644,9 @@ function AvatarCropModal({ imageSource, onApply, onCancel }) {
             className="tg-crop-icon-btn"
             onClick={() => setZoom((z) => Math.min(3, +(z + 0.2).toFixed(2)))}
             title="Phóng to"
+            aria-label="Phóng to"
           >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="3" width="18" height="18" rx="2" />
-              <circle cx="8.5" cy="8.5" r="1.5" />
-              <polyline points="21 15 16 10 5 21" />
-            </svg>
+            <ZoomIn size={17} strokeWidth={1.85} />
           </button>
 
           <button
@@ -1676,11 +1654,9 @@ function AvatarCropModal({ imageSource, onApply, onCancel }) {
             className="tg-crop-icon-btn rotate-btn"
             onClick={handleRotate}
             title="Xoay 90°"
+            aria-label="Xoay 90°"
           >
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21.5 2v6h-6" />
-              <path d="M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
-            </svg>
+            <RotateCw size={17} strokeWidth={1.85} />
           </button>
         </div>
 
@@ -1838,6 +1814,7 @@ function App() {
   const prevChatIdRef = useRef(null)
   const isJustSwitchedChatRef = useRef(false)
   const userSentMessageRef = useRef(false)
+  const realtimeMessagesRef = useRef(new Map())
 
   // Auto-hide scrollbars after 3 seconds of inactivity (show only when scrolling/mouse wheel)
   useEffect(() => {
@@ -3932,10 +3909,7 @@ function App() {
     if (trimmed === '__REVOKED__' || trimmed === '[Tin nhắn đã được thu hồi]') {
       return (
         <div className="tg-msg-revoked-bubble">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: 6, flexShrink: 0 }}>
-            <circle cx="12" cy="12" r="10"></circle>
-            <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line>
-          </svg>
+          <Ban size={14} strokeWidth={2} style={{ marginRight: 6, flexShrink: 0 }} />
           <span>Tin nhắn đã được thu hồi</span>
         </div>
       )
@@ -3948,10 +3922,7 @@ function App() {
         if (p.isRevoked) {
           return (
             <div className="tg-msg-revoked-bubble">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: 6, flexShrink: 0 }}>
-                <circle cx="12" cy="12" r="10"></circle>
-                <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line>
-              </svg>
+              <Ban size={14} strokeWidth={2} style={{ marginRight: 6, flexShrink: 0 }} />
               <span>Tin nhắn đã được thu hồi</span>
             </div>
           )
@@ -3963,7 +3934,7 @@ function App() {
           if (!p.url) {
             return (
               <div className="tg-msg-image-wrap tg-msg-image-skeleton">
-                <span className="tg-skeleton-icon">🖼️</span>
+                <ImageIcon size={22} strokeWidth={1.85} />
                 <span>Không có ảnh</span>
               </div>
             )
@@ -4025,12 +3996,9 @@ function App() {
             download={attachment.fileName}
             className="tg-file-download-btn"
             title={`Tải xuống ${attachment.fileName}`}
+            aria-label={`Tải xuống ${attachment.fileName}`}
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-              <polyline points="7 10 12 15 17 10"></polyline>
-              <line x1="12" y1="15" x2="12" y2="3"></line>
-            </svg>
+            <Download size={17} strokeWidth={1.9} />
           </a>
         </div>
       )
@@ -4062,7 +4030,7 @@ function App() {
     if (trimmed.includes('base64,...')) {
       return (
         <div className="tg-msg-image-skeleton">
-          <span className="tg-skeleton-icon">🖼️</span>
+          <ImageIcon size={22} strokeWidth={1.85} />
           <span>Đang tải hình ảnh...</span>
         </div>
       )
@@ -4090,7 +4058,7 @@ function App() {
   // Close hamburger menu on click outside
   useEffect(() => {
     const handleOutsideClick = (event) => {
-      if (menuRef.current && !menuRef.current.contains(event.target)) {
+      if (menuRef.current && !menuRef.current.contains(event.target) && !event.target.closest('.tg-rail-menu-btn')) {
         setShowMenu(false)
       }
     }
@@ -4158,7 +4126,15 @@ function App() {
         return timeB - timeA
       })
 
-      setFriends(nextFriends)
+      setFriends((previous) => {
+        const prior = new Map(previous.map((friend) => [String(friend.id), friend]))
+        return nextFriends.map((friend) => {
+          const local = prior.get(String(friend.id))
+          return local?.last_message_time && (!friend.last_message_time || new Date(local.last_message_time) > new Date(friend.last_message_time))
+            ? { ...friend, last_message: local.last_message, last_message_time: local.last_message_time, last_message_sender_id: local.last_message_sender_id }
+            : friend
+        })
+      })
 
       try {
         const cleanFriends = nextFriends.slice(0, 50).map((f) => {
@@ -4193,6 +4169,8 @@ function App() {
 
   const loadMessages = async (chatId, silent = false) => {
     if (!chatId || !currentUser?.id) return
+    const eventsAtStart = new Set(realtimeMessagesRef.current.keys())
+    let networkApplied = false
 
     // 1. Nếu là CloudChat Bot: Trả về ngay tin nhắn hệ thống, không query Supabase
     if (chatId === CLOUDCHAT_BOT_ID) {
@@ -4225,13 +4203,13 @@ function App() {
     // Check persistent IndexedDB if not in RAM
     if (!hasLoadedCache && !silent) {
       getMessagesFromDb(chatId).then((dbMsgs) => {
-        if (dbMsgs && dbMsgs.length > 0 && activeChatRef.current?.id === chatId) {
+        if (!networkApplied && dbMsgs && dbMsgs.length > 0 && activeChatRef.current?.id === chatId) {
           const cleaned = dbMsgs.filter((m) => {
             if (hiddenMessageIds.includes(String(m.id))) return false
             if (clearedAtTime && new Date(m.created_at).getTime() <= clearedAtTime) return false
             return true
           })
-          setMessages(cleaned)
+          setMessages(mergeHistoryWithEvents(cleaned, realtimeMessagesRef.current, eventsAtStart, chatId))
           setChatLoading(false)
         }
       })
@@ -4251,6 +4229,7 @@ function App() {
 
       // Nếu trong lúc tải mạng người dùng đã chuyển sang chat khác -> BỎ QUA NGAY
       if (activeChatRef.current?.id !== chatId) return
+      networkApplied = true
 
       const msgIdMap = new Map((msgList || []).map((m) => [m.id, m]))
 
@@ -4269,13 +4248,17 @@ function App() {
         }
       })
 
-      const filteredMsgs = enriched.filter((m) => {
+      let filteredMsgs = enriched.filter((m) => {
         if (hiddenMessageIds.includes(String(m.id))) return false
         if (clearedAtTime && new Date(m.created_at).getTime() <= clearedAtTime) return false
         return true
       })
 
       if (activeChatRef.current?.id !== chatId) return
+
+      // A socket event can arrive while the history request is in flight.
+      // Keep those messages if the history snapshot does not contain them yet.
+      filteredMsgs = mergeHistoryWithEvents(filteredMsgs, realtimeMessagesRef.current, eventsAtStart, chatId)
 
       setMessages((prev) => {
         if (activeChatRef.current?.id !== chatId) return prev
@@ -4614,44 +4597,13 @@ function App() {
       const rawName = user.user_metadata?.full_name || user.user_metadata?.name || user.user_metadata?.display_name || (rawEmail ? rawEmail.split('@')[0] : 'User')
       const rawAvatar = user.user_metadata?.avatar_url || user.user_metadata?.picture || getDefaultAvatar(rawName || rawEmail)
 
-      let profile = null
-      try {
-        const { data } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', user.id)
-          .maybeSingle()
-        profile = data
-      } catch (err) {
-        console.warn('Failed to fetch profile:', err)
-      }
-
+      let profile = user.profile || null
       if (!profile) {
-        const newProfile = {
-          id: user.id,
-          username: rawUser,
-          display_name: rawName,
-          avatar_url: rawAvatar,
-          bio: '',
-          is_online: true,
-          last_seen: new Date().toISOString(),
-        }
         try {
-          const { data: createdProfile } = await supabase
-            .from('profiles')
-            .upsert(newProfile)
-            .select()
-            .maybeSingle()
-          profile = createdProfile || newProfile
+          const res = await authApi.getMe()
+          profile = res.user || null
         } catch (err) {
-          console.warn('Failed to upsert profile, using fallback:', err)
-          profile = newProfile
-        }
-      } else {
-        try {
-          await supabase.from('profiles').update({ is_online: true, last_seen: new Date().toISOString() }).eq('id', user.id)
-        } catch {
-          // ignore error
+          console.warn('Failed to refresh profile:', err)
         }
       }
 
@@ -4885,25 +4837,26 @@ function App() {
             ))
           )
 
-          let senderInfo = {
-            username: currentUser.username,
-            display_name: currentUser.display_name,
-            avatar_url: currentUser.avatar_url,
-          }
-          if (String(newMsg.sender_id) !== String(currentUser.id)) {
-            const { data: p } = await supabase
-              .from('profiles')
-              .select('username, display_name, avatar_url')
-              .eq('id', newMsg.sender_id)
-              .maybeSingle()
-            if (p) senderInfo = p
-          }
+          // The server includes sender details in new_message. Avoid delaying
+          // delivery on a second HTTP request when that data is available.
+          const senderInfo = String(newMsg.sender_id) === String(currentUser.id)
+            ? currentUser
+            : activeChatRef.current && String(activeChatRef.current.id) === String(newMsg.sender_id)
+              ? activeChatRef.current
+              : null
 
           const enrichedMsg = {
             ...newMsg,
-            sender_username: senderInfo.username,
-            sender_name: senderInfo.display_name || senderInfo.username,
-            sender_avatar: senderInfo.avatar_url || '',
+            sender_username: newMsg.sender_username || senderInfo?.username || 'User',
+            sender_name: newMsg.sender_name || senderInfo?.display_name || newMsg.sender_username || 'User',
+            sender_avatar: newMsg.sender_avatar || senderInfo?.avatar_url || '',
+          }
+
+          const eventChatId = newMsg.group_id || (String(newMsg.sender_id) === String(currentUser.id) ? newMsg.receiver_id : newMsg.sender_id)
+          if (eventChatId && newMsg.id) {
+            const events = realtimeMessagesRef.current
+            events.set(String(newMsg.id), { chatId: String(eventChatId), message: enrichedMsg })
+            if (events.size > 200) events.delete(events.keys().next().value)
           }
 
           if (typeof enrichedMsg.content === 'string') {
@@ -4947,7 +4900,13 @@ function App() {
             }
           }
 
-          loadFriends()
+          if (eventChatId && !newMsg.group_id) {
+            setFriends((previous) => previous.map((friend) =>
+              String(friend.id) === String(eventChatId) && (!friend.last_message_time || new Date(newMsg.created_at) >= new Date(friend.last_message_time))
+                ? { ...friend, last_message: newMsg.content, last_message_time: newMsg.created_at, last_message_sender_id: newMsg.sender_id }
+                : friend
+            ))
+          }
         }
       )
       .on(
@@ -4966,6 +4925,8 @@ function App() {
         (payload) => {
           const updatedMsg = payload.new
           if (updatedMsg?.id) {
+            const event = realtimeMessagesRef.current.get(String(updatedMsg.id))
+            if (event) event.message = { ...event.message, ...updatedMsg }
             setMessages((prev) =>
               prev.map((m) =>
                 String(m.id) === String(updatedMsg.id)
@@ -5243,7 +5204,11 @@ function App() {
         return updated
       })
 
-      loadFriends()
+      setFriends((previous) => previous.map((friend) =>
+        String(friend.id) === String(activeChat.id) && (!friend.last_message_time || new Date(inserted.created_at) >= new Date(friend.last_message_time))
+          ? { ...friend, last_message: finalContent, last_message_time: inserted.created_at, last_message_sender_id: currentUser.id }
+          : friend
+      ))
     } catch (err) {
       console.error('Send message failed:', err)
       setMessages((current) => {
@@ -5290,32 +5255,8 @@ function App() {
         return
       }
 
-      if (data?.user) {
-        let { data: profile } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', data.user.id)
-          .maybeSingle()
-
-        if (!profile) {
-          const rawUser = data.user.user_metadata?.username || cleanUser
-          const rawName = data.user.user_metadata?.display_name || rawUser
-          const { data: newProfile } = await supabase
-            .from('profiles')
-            .upsert({
-              id: data.user.id,
-              username: rawUser,
-              display_name: rawName,
-              avatar_url: `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(rawUser)}`,
-              bio: '',
-              is_online: true,
-              last_seen: new Date().toISOString(),
-            })
-            .select()
-            .single()
-          profile = newProfile
-        }
-
+      if (data?.user?.profile) {
+        const profile = data.user.profile
         setCurrentUser(profile)
         try {
           localStorage.setItem('cloudchat_current_user', JSON.stringify(profile))
@@ -5363,7 +5304,7 @@ function App() {
               })
               if (error) throw error
               if (data?.user) {
-                setCurrentUser(data.user)
+                setCurrentUser(data.user.profile || data.user)
                 setPage('chat')
               }
             } catch (err) {
@@ -5390,7 +5331,7 @@ function App() {
               })
               if (error) throw error
               if (data?.user) {
-                setCurrentUser(data.user)
+                setCurrentUser(data.user.profile || data.user)
                 setPage('chat')
               }
             } catch (err) {
@@ -5473,21 +5414,6 @@ function App() {
       const finalDisplayName = data?.user?.display_name || data?.user?.user_metadata?.display_name || displayName
       const finalAvatar = data?.user?.avatar_url || `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(email)}`
 
-      if (data?.user) {
-        await supabase
-          .from('profiles')
-          .upsert({
-            id: data.user.id,
-            username: finalUsername,
-            display_name: finalDisplayName,
-            avatar_url: finalAvatar,
-            bio: '',
-            is_online: true,
-            last_seen: new Date().toISOString(),
-          })
-          .catch(() => { })
-      }
-
       setUsername(email)
       setLoginEmail(email)
       setRegisterEmail('')
@@ -5519,14 +5445,23 @@ function App() {
 
   // Apply Theme Mode (Sáng / Tối / Hệ Thống)
   useEffect(() => {
-    const updateTheme = () => {
-      let active = themeMode
-      if (themeMode === 'system') {
+    const resolveTheme = (mode) => {
+      if (mode === 'system') {
         const isLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
-        active = isLight ? 'light' : 'dark'
+        return isLight ? 'light' : 'dark'
       }
+      if (mode === 'light') return 'light'
+      return 'dark'
+    }
+
+    const updateTheme = () => {
+      const active = resolveTheme(themeMode)
       document.documentElement.setAttribute('data-theme', active)
       document.body.setAttribute('data-theme', active)
+      const themeMeta = document.querySelector('meta[name="theme-color"]')
+      if (themeMeta) {
+        themeMeta.setAttribute('content', active === 'light' ? '#E5EBEF' : '#0E1621')
+      }
     }
 
     updateTheme()
@@ -5548,357 +5483,217 @@ function App() {
 
 
 
+  const resolveActiveTheme = () => {
+    if (themeMode === 'system') {
+      return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+    }
+    return themeMode === 'light' ? 'light' : 'dark'
+  }
+
+  const renderAuthControls = () => {
+    const activeTheme = resolveActiveTheme()
+    return (
+      <div className="cc-auth-header-actions">
+        <div className="fpt-lang-selector">
+          <button
+            type="button"
+            className={`fpt-lang-btn ${loginLang === 'vi' ? 'active' : ''}`}
+            onClick={() => handleSetLang('vi')}
+          >
+            VI
+          </button>
+          <button
+            type="button"
+            className={`fpt-lang-btn ${loginLang === 'en' ? 'active' : ''}`}
+            onClick={() => handleSetLang('en')}
+          >
+            EN
+          </button>
+        </div>
+        <button
+          type="button"
+          className="tg-icon-btn"
+          onClick={() => handleThemeChange(activeTheme === 'light' ? 'dark' : 'light')}
+          title={activeTheme === 'light' ? 'Chế độ tối' : 'Chế độ sáng'}
+          aria-label={activeTheme === 'light' ? 'Chế độ tối' : 'Chế độ sáng'}
+        >
+          {activeTheme === 'light' ? <Moon size={17} strokeWidth={1.85} /> : <Sun size={17} strokeWidth={1.85} />}
+        </button>
+      </div>
+    )
+  }
+
   if (page === 'loading') {
     return (
-      <div className="fpt-auth-page" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', background: 'var(--tg-bg, #0f172a)' }}>
-        <div style={{ textAlign: 'center', padding: '32px' }}>
-          <div className="cloudchat-brand-icon" style={{ margin: '0 auto 16px auto', display: 'flex', justifyContent: 'center' }}>
-            <svg width="56" height="56" viewBox="0 0 32 32" fill="none">
-              <defs>
-                <linearGradient id="ccGradLoading" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#38bdf8" />
-                  <stop offset="50%" stopColor="#6366f1" />
-                  <stop offset="100%" stopColor="#8b5cf6" />
-                </linearGradient>
-              </defs>
-              <rect width="32" height="32" rx="10" fill="url(#ccGradLoading)" />
-              <path d="M19.5 21.5C21.9853 21.5 24 19.4853 24 17C24 14.6548 22.2039 12.7291 19.9079 12.5226C19.4674 9.94823 17.2273 8 14.5 8C11.6669 8 9.34969 10.1065 9.04167 12.836C6.75704 13.203 5 15.1952 5 17.5C5 20.0274 7.04263 22.074 9.57 22.074H19.5" stroke="white" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+      <div className="fpt-auth-page">
+        <div className="fpt-auth-loading-inner">
+          <div className="cc-auth-brand-circle" style={{ width: 48, height: 48 }}>
+            <Cloud size={24} strokeWidth={2} />
           </div>
-          <div style={{ color: '#94a3b8', fontSize: '15px', fontWeight: 500, letterSpacing: '0.3px' }}>Đang khởi tạo CloudChat...</div>
+          <div className="tg-spinner" />
+          <div className="fpt-auth-loading-text">Đang khởi tạo CloudChat...</div>
         </div>
       </div>
     )
   }
 
-  // Render cột trái Showcase Smartphone tự nhiên, sắc nét cho trang Đăng nhập & Đăng ký
-  const renderAuthShowcase = (isRegister = false) => (
-    <div className="fpt-showcase-col">
-      {/* Logo Thương hiệu CloudChat */}
-      <div className="fpt-brand-header">
-        <div className="fpt-logo-group">
-          <div className="cloudchat-brand-icon">
-            <svg width="36" height="36" viewBox="0 0 32 32" fill="none">
-              <defs>
-                <linearGradient id={isRegister ? 'ccGradR' : 'ccGradL'} x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#38bdf8" />
-                  <stop offset="50%" stopColor="#6366f1" />
-                  <stop offset="100%" stopColor="#8b5cf6" />
-                </linearGradient>
-              </defs>
-              <path d="M9.5 21a6.5 6.5 0 0 1-.5-13 8 8 0 0 1 15 2.5 5.5 5.5 0 0 1 1 10.5H9.5z" fill={`url(#${isRegister ? 'ccGradR' : 'ccGradL'})`} />
-              <circle cx="12" cy="15" r="1.5" fill="#ffffff" />
-              <circle cx="16" cy="15" r="1.5" fill="#ffffff" />
-              <circle cx="20" cy="15" r="1.5" fill="#ffffff" />
-            </svg>
-          </div>
-          <span className="fpt-brand-name">CloudChat</span>
-          <span className="cloudchat-pro-badge">CLOUD</span>
-        </div>
-      </div>
+  if (page === 'login' || page === 'register') {
+    const isRegister = page === 'register'
+    const switchAuthMode = (targetPage) => {
+      setError('')
+      setAuthSuccess('')
+      setPassword('')
+      setConfirmPassword('')
+      setPage(targetPage)
+    }
 
-      {/* Slogan */}
-      <div className="fpt-slogan-wrap">
-        <h1 className="fpt-main-heading">
-          {isRegister ? authT.registerSloganMain : authT.sloganMain}
-        </h1>
-        <p className="fpt-sub-heading">
-          {isRegister ? authT.registerSloganSub : authT.sloganSub}
-        </p>
-      </div>
-
-      {/* Khu vực Smartphone Showcase 3D tự nhiên & Thẻ tính năng nổi */}
-      <div className="fpt-mockup-area">
-        <div className="fpt-mockup-glow" />
-        <div className="fpt-mockup-halo" />
-
-        {/* Thẻ tính năng nổi 1: Bảo mật */}
-        <div className="fpt-feature-pill pill-security">
-          <div className="fpt-pill-icon shield">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-              <polyline points="9 12 11 14 15 10"></polyline>
-            </svg>
-          </div>
-          <div className="fpt-pill-text">
-            <strong>Bảo mật E2E</strong>
-            <span>An toàn tuyệt đối</span>
-          </div>
-        </div>
-
-        {/* Thẻ tính năng nổi 2: Tốc độ Realtime */}
-        <div className="fpt-feature-pill pill-speed">
-          <div className="fpt-pill-icon speed">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-            </svg>
-          </div>
-          <div className="fpt-pill-text">
-            <strong>Phản hồi &lt; 10ms</strong>
-            <span>Socket.IO Realtime</span>
-          </div>
-        </div>
-
-        {/* Thẻ tính năng nổi 3: Đồng bộ đám mây */}
-        <div className="fpt-feature-pill pill-cloud">
-          <div className="fpt-pill-icon cloud">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#a855f7" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path>
-            </svg>
-          </div>
-          <div className="fpt-pill-text">
-            <strong>Cloud Sync 24/7</strong>
-            <span>Đa thiết bị mượt mà</span>
-          </div>
-        </div>
-
-        {/* Thiết bị iPhone 16 Pro tỉ lệ chuẩn tự nhiên */}
-        <div className="fpt-phone-device">
-          <div className="fpt-phone-btn-left top" />
-          <div className="fpt-phone-btn-left mid" />
-          <div className="fpt-phone-btn-right" />
-
-          <div className="fpt-phone-screen">
-            {/* Dynamic Island */}
-            <div className="fpt-phone-island">
-              <span className="fpt-island-camera" />
-            </div>
-
-            {/* Status bar chuẩn iOS */}
-            <div className="fpt-phone-status-bar">
-              <span className="fpt-status-time">9:41</span>
-              <div className="fpt-phone-status-icons">
-                <svg width="14" height="10" viewBox="0 0 16 12" fill="currentColor">
-                  <rect x="1" y="8" width="2.2" height="3.5" rx="0.7" />
-                  <rect x="4.8" y="6" width="2.2" height="5.5" rx="0.7" />
-                  <rect x="8.6" y="3.5" width="2.2" height="8" rx="0.7" />
-                  <rect x="12.4" y="1" width="2.2" height="10.5" rx="0.7" />
-                </svg>
-                <svg width="13" height="10" viewBox="0 0 16 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
-                  <path d="M1.5 4.5C5.2 1.3 10.8 1.3 14.5 4.5" />
-                  <path d="M4 7.2C6.4 5.1 9.6 5.1 12 7.2" />
-                  <circle cx="8" cy="10" r="1.2" fill="currentColor" stroke="none" />
-                </svg>
-                <svg width="18" height="10" viewBox="0 0 22 11" fill="none">
-                  <rect x="0.75" y="1" width="17.5" height="9" rx="2.5" stroke="currentColor" strokeWidth="1.2" />
-                  <rect x="2.5" y="2.75" width="14" height="5.5" rx="1.2" fill="#22c55e" />
-                  <path d="M19.8 3.8V7.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-                </svg>
-              </div>
-            </div>
-
-            {/* App Header */}
-            <div className="fpt-phone-app-header">
-              <div className="fpt-phone-brand-left">
-                <div className="fpt-phone-avatar-circle">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="#ffffff">
-                    <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z" />
-                  </svg>
-                  <span className="online-dot" />
-                </div>
-                <div className="fpt-phone-title-group">
-                  <div className="fpt-phone-app-title">
-                    <span>CloudChat</span>
-                    <VerifiedBadge size={13} />
-                  </div>
-                  <span className="fpt-phone-app-status">Đang hoạt động</span>
-                </div>
-              </div>
-              <div className="fpt-phone-edit-icon">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 20h9"></path>
-                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
-                </svg>
-              </div>
-            </div>
-
-            {/* Search box */}
-            <div className="fpt-phone-search-box">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                <circle cx="11" cy="11" r="8"></circle>
-                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-              </svg>
-              <span>{authT.mockSearch}</span>
-            </div>
-
-            {/* Filter tabs cân đối 3 mục */}
-            <div className="fpt-phone-tabs">
-              <span className="phone-tab active">{authT.mockTabAll}</span>
-              <span className="phone-tab">{authT.mockTabDirect}</span>
-              <span className="phone-tab">
-                {authT.mockTabUnread}
-                <em className="phone-tab-dot">3</em>
-              </span>
-            </div>
-
-            {/* Danh sách hội thoại mẫu chân thực */}
-            <div className="fpt-phone-chat-list">
-              <div className="fpt-mock-chat-item active-item">
-                <div className="mock-avatar-wrap">
-                  <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&auto=format&fit=crop&q=80" alt="" className="mock-chat-avatar" />
-                  <span className="mock-avatar-online" />
-                </div>
-                <div className="mock-chat-details">
-                  <div className="mock-chat-row">
-                    <span className="mock-chat-name">Lê Nguyễn Quỳnh Chi</span>
-                    <span className="mock-chat-time">vừa xong</span>
-                  </div>
-                  <div className="mock-chat-row-sub">
-                    <span className="mock-chat-sub">✓✓ {authT.mockMsg1}</span>
-                    <span className="mock-chat-badge">2</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="fpt-mock-chat-item">
-                <div className="mock-avatar-wrap">
-                  <div className="mock-chat-avatar gradient-blue">Đ</div>
-                  <span className="mock-avatar-online" />
-                </div>
-                <div className="mock-chat-details">
-                  <div className="mock-chat-row">
-                    <span className="mock-chat-name">Nguyễn Trung Đạt</span>
-                    <span className="mock-chat-time">2 phút</span>
-                  </div>
-                  <div className="mock-chat-row-sub">
-                    <span className="mock-chat-typing">{authT.mockTyping}</span>
-                    <span className="mock-chat-badge highlight">5</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="fpt-mock-chat-item">
-                <div className="mock-avatar-wrap">
-                  <img src="https://images.unsplash.com/photo-1517841905240-472988babdf9?w=120&auto=format&fit=crop&q=80" alt="" className="mock-chat-avatar" />
-                  <span className="mock-avatar-online" />
-                </div>
-                <div className="mock-chat-details">
-                  <div className="mock-chat-row">
-                    <span className="mock-chat-name">Bùi Thuý Trinh</span>
-                    <span className="mock-chat-time">14 phút</span>
-                  </div>
-                  <div className="mock-chat-row-sub">
-                    <span className="mock-chat-sub">📷 {authT.mockMsg3}</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="fpt-mock-chat-item">
-                <div className="mock-avatar-wrap">
-                  <div className="mock-chat-avatar group-avatar">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="#ffffff">
-                      <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z" />
-                    </svg>
-                  </div>
-                </div>
-                <div className="mock-chat-details">
-                  <div className="mock-chat-row">
-                    <span className="mock-chat-name" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      CloudChat Bot <VerifiedBadge size={12} />
-                    </span>
-                    <span className="mock-chat-time">Hôm nay</span>
-                  </div>
-                  <div className="mock-chat-row-sub">
-                    <span className="mock-chat-sub">{authT.mockMsg2}</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="fpt-mock-chat-item">
-                <div className="mock-avatar-wrap">
-                  <img src="https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=120&auto=format&fit=crop&q=80" alt="" className="mock-chat-avatar" />
-                </div>
-                <div className="mock-chat-details">
-                  <div className="mock-chat-row">
-                    <span className="mock-chat-name">Vũ Thị Hương</span>
-                    <span className="mock-chat-time">Hôm qua</span>
-                  </div>
-                  <div className="mock-chat-row-sub">
-                    <span className="mock-chat-sub">🎤 Tin nhắn thoại (0:18)</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Thanh Home Indicator iPhone */}
-            <div className="fpt-phone-home-bar" />
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-
-  if (page === 'login') {
     return (
       <div className="fpt-auth-page">
-        {/* CỘT TRÁI: SHOWCASE ĐIỆN THOẠI & THƯƠNG HIỆU CLOUDCHAT */}
-        {renderAuthShowcase(false)}
-
-        {/* CỘT PHẢI: TRẮNG TINH KHÔI VỚI FORM ĐĂNG NHẬP EMAIL + PASSWORD + GOOGLE */}
-        <div className="fpt-auth-col">
-          {/* Nút chọn ngôn ngữ góc trên phải */}
-          <div className="fpt-top-bar">
-            <div className="fpt-lang-selector">
-              <button
-                type="button"
-                className={`fpt-lang-btn ${loginLang === 'en' ? 'active' : ''}`}
-                onClick={() => handleSetLang('en')}
-              >
-                Tiếng Anh
-              </button>
-              <span className="fpt-lang-sep">|</span>
-              <button
-                type="button"
-                className={`fpt-lang-btn ${loginLang === 'vi' ? 'active' : ''}`}
-                onClick={() => handleSetLang('vi')}
-              >
-                Tiếng Việt
-              </button>
+        <div className="fpt-form-card">
+          <div className="cc-auth-card-top">
+            <div className="fpt-logo-group">
+              <div className="cc-auth-brand-circle">
+                <Cloud size={20} strokeWidth={2} />
+              </div>
+              <span className="fpt-brand-name">CloudChat</span>
             </div>
+            {renderAuthControls()}
           </div>
 
-          {/* Vùng trung tâm: Form đăng nhập trực tiếp */}
-          <div className="fpt-auth-center">
-            <div className="fpt-form-card">
-              <h2 className="fpt-form-title">
-                {authT.loginTitle}
-              </h2>
-              <p className="fpt-form-desc">{authT.loginSubtitle}</p>
+          <div className="cc-auth-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!isRegister}
+              className={`cc-auth-tab ${!isRegister ? 'active' : ''}`}
+              onClick={() => switchAuthMode('login')}
+            >
+              {authT.loginTitle}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isRegister}
+              className={`cc-auth-tab ${isRegister ? 'active' : ''}`}
+              onClick={() => switchAuthMode('register')}
+            >
+              {authT.registerTitle}
+            </button>
+          </div>
 
-              <form onSubmit={handleLogin} className="fpt-login-form">
-                {/* Honeypot field - ẩn hoàn toàn để phát hiện bot tự động điền form */}
+          <form onSubmit={isRegister ? handleRegister : handleLogin} className="fpt-login-form">
+            {/* Honeypot field - ẩn hoàn toàn để phát hiện bot tự động điền form */}
+            <input
+              type="text"
+              name="user_organization_hp"
+              value={honeypotVal}
+              onChange={(e) => setHoneypotVal(e.target.value)}
+              style={{ display: 'none', opacity: 0, position: 'absolute', left: '-9999px', height: 0, width: 0 }}
+              tabIndex={-1}
+              autoComplete="off"
+            />
+
+            {authAttempts >= 2 && mathChallenge.q && (
+              <div className="fpt-input-group cc-antibot-box">
+                <label htmlFor="auth-antibot-input" className="fpt-input-label" style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--cc-accent-text)' }}>
+                  <ShieldCheck size={15} strokeWidth={2} />
+                  <span>Xác minh chống bot: {mathChallenge.q} = ?</span>
+                </label>
                 <input
-                  type="text"
-                  name="user_organization_hp"
-                  value={honeypotVal}
-                  onChange={(e) => setHoneypotVal(e.target.value)}
-                  style={{ display: 'none', opacity: 0, position: 'absolute', left: '-9999px', height: 0, width: 0 }}
-                  tabIndex={-1}
-                  autoComplete="off"
+                  id="auth-antibot-input"
+                  name="antibot_answer"
+                  type="number"
+                  placeholder="Nhập kết quả số..."
+                  value={userMathAnswer}
+                  onChange={(e) => setUserMathAnswer(e.target.value)}
+                  className="fpt-text-input"
+                  required
                 />
+              </div>
+            )}
 
-                {/* Math challenge nếu thử đăng nhập sai >= 2 lần */}
-                {authAttempts >= 2 && mathChallenge.q && (
-                  <div className="fpt-input-group" style={{ background: 'rgba(99, 102, 241, 0.08)', padding: '12px', borderRadius: 10, border: '1px solid rgba(99, 102, 241, 0.25)', marginBottom: 12 }}>
-                    <label className="fpt-input-label" style={{ color: '#818cf8', fontWeight: 600 }}>
-                      🛡️ Xác minh chống bot: {mathChallenge.q} = ?
-                    </label>
-                    <input
-                      type="number"
-                      placeholder="Nhập kết quả số..."
-                      value={userMathAnswer}
-                      onChange={(e) => setUserMathAnswer(e.target.value)}
-                      className="fpt-text-input"
-                      required
-                      style={{ marginTop: 6 }}
-                    />
-                  </div>
-                )}
+            {isRegister ? (
+              <>
+                <div className="fpt-input-group">
+                  <label htmlFor="auth-register-name" className="fpt-input-label">{authT.displayNameLabel}</label>
+                  <input
+                    id="auth-register-name"
+                    name="name"
+                    type="text"
+                    autoComplete="name"
+                    placeholder={authT.displayNamePlaceholder}
+                    value={registerDisplayName}
+                    onChange={(e) => setRegisterDisplayName(e.target.value)}
+                    className="fpt-text-input"
+                    required
+                    autoFocus
+                  />
+                </div>
 
                 <div className="fpt-input-group">
-                  <label className="fpt-input-label">{authT.emailLabel}</label>
+                  <label htmlFor="auth-register-email" className="fpt-input-label">{authT.registerEmailLabel}</label>
                   <input
+                    id="auth-register-email"
+                    name="email"
                     type="email"
+                    autoComplete="email"
+                    placeholder={authT.emailPlaceholder}
+                    value={registerEmail}
+                    onChange={(e) => setRegisterEmail(e.target.value)}
+                    className="fpt-text-input"
+                    required
+                  />
+                </div>
+
+                <div className="fpt-input-group">
+                  <label htmlFor="auth-register-password" className="fpt-input-label">{authT.passwordLabel}</label>
+                  <div className="fpt-pwd-wrapper">
+                    <input
+                      id="auth-register-password"
+                      name="new_password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      placeholder={authT.passwordPlaceholder}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="fpt-text-input"
+                      required
+                    />
+                    <button
+                      type="button"
+                      className="fpt-pwd-toggle"
+                      onClick={() => setShowPassword(!showPassword)}
+                      aria-label={showPassword ? authT.hidePwd : authT.showPwd}
+                    >
+                      {showPassword ? <EyeOff size={16} strokeWidth={1.85} /> : <Eye size={16} strokeWidth={1.85} />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="fpt-input-group">
+                  <label htmlFor="auth-register-confirm" className="fpt-input-label">{authT.confirmPasswordLabel}</label>
+                  <input
+                    id="auth-register-confirm"
+                    name="confirm_password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    placeholder={authT.confirmPasswordPlaceholder}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="fpt-text-input"
+                    required
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="fpt-input-group">
+                  <label htmlFor="auth-login-email" className="fpt-input-label">{authT.emailLabel}</label>
+                  <input
+                    id="auth-login-email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
                     placeholder={authT.emailPlaceholder}
                     value={loginEmail || username}
                     onChange={(e) => {
@@ -5912,10 +5707,13 @@ function App() {
                 </div>
 
                 <div className="fpt-input-group">
-                  <label className="fpt-input-label">{authT.passwordLabel}</label>
+                  <label htmlFor="auth-login-password" className="fpt-input-label">{authT.passwordLabel}</label>
                   <div className="fpt-pwd-wrapper">
                     <input
+                      id="auth-login-password"
+                      name="password"
                       type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
                       placeholder={authT.passwordPlaceholder}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
@@ -5926,19 +5724,26 @@ function App() {
                       type="button"
                       className="fpt-pwd-toggle"
                       onClick={() => setShowPassword(!showPassword)}
+                      aria-label={showPassword ? authT.hidePwd : authT.showPwd}
                     >
-                      {showPassword ? authT.hidePwd : authT.showPwd}
+                      {showPassword ? <EyeOff size={16} strokeWidth={1.85} /> : <Eye size={16} strokeWidth={1.85} />}
                     </button>
                   </div>
                 </div>
+              </>
+            )}
 
-                {error && <div className="fpt-alert error">{error}</div>}
-                {authSuccess && <div className="fpt-alert success">{authSuccess}</div>}
+            {error && <div className="fpt-alert error">{error}</div>}
+            {authSuccess && <div className="fpt-alert success">{authSuccess}</div>}
 
-                <button type="submit" className="fpt-submit-primary" disabled={loading}>
-                  {loading ? authT.signingInBtn : authT.signInBtn}
-                </button>
+            <button type="submit" className="fpt-submit-primary" disabled={loading}>
+              {isRegister
+                ? loading ? authT.registeringBtn : authT.registerBtn
+                : loading ? authT.signingInBtn : authT.signInBtn}
+            </button>
 
+            {!isRegister && (
+              <>
                 <div className="fpt-or-divider">
                   <span>{authT.orDivider}</span>
                 </div>
@@ -5957,191 +5762,98 @@ function App() {
                   </svg>
                   <span>{authT.googleBtn}</span>
                 </button>
-
-                <div className="fpt-register-switch">
-                  <span>{authT.noAccount} </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setError('')
-                      setAuthSuccess('')
-                      setPassword('')
-                      setConfirmPassword('')
-                      setPage('register')
-                    }}
-                  >
-                    {authT.signUpNow}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
+              </>
+            )}
+          </form>
         </div>
       </div>
     )
   }
 
-  if (page === 'register') {
-    return (
-      <div className="fpt-auth-page">
-        {/* Cột trái showcase tương tự */}
-        {renderAuthShowcase(true)}
-
-        {/* Cột phải Form đăng ký */}
-        <div className="fpt-auth-col">
-          <div className="fpt-top-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <button
-              type="button"
-              className="fpt-back-to-qr-btn"
-              onClick={() => {
-                setError('')
-                setAuthSuccess('')
-                setPassword('')
-                setConfirmPassword('')
-                setPage('login')
-              }}
-              style={{ margin: 0 }}
-            >
-              {authT.backToLogin}
-            </button>
-
-            <div className="fpt-lang-selector">
-              <button
-                type="button"
-                className={`fpt-lang-btn ${loginLang === 'en' ? 'active' : ''}`}
-                onClick={() => handleSetLang('en')}
-              >
-                Tiếng Anh
-              </button>
-              <span className="fpt-lang-sep">|</span>
-              <button
-                type="button"
-                className={`fpt-lang-btn ${loginLang === 'vi' ? 'active' : ''}`}
-                onClick={() => handleSetLang('vi')}
-              >
-                Tiếng Việt
-              </button>
-            </div>
-          </div>
-
-          <div className="fpt-auth-center">
-            <div className="fpt-form-card">
-              <h2 className="fpt-form-title">{authT.registerTitle}</h2>
-              <p className="fpt-form-desc">{authT.registerSubtitle}</p>
-
-              <form onSubmit={handleRegister} className="fpt-login-form">
-                {/* Honeypot field - ẩn hoàn toàn để phát hiện bot tự động điền form */}
-                <input
-                  type="text"
-                  name="user_organization_hp"
-                  value={honeypotVal}
-                  onChange={(e) => setHoneypotVal(e.target.value)}
-                  style={{ display: 'none', opacity: 0, position: 'absolute', left: '-9999px', height: 0, width: 0 }}
-                  tabIndex={-1}
-                  autoComplete="off"
-                />
-
-                {/* Math challenge nếu thử thao tác quá nhiều lần */}
-                {authAttempts >= 2 && mathChallenge.q && (
-                  <div className="fpt-input-group" style={{ background: 'rgba(99, 102, 241, 0.08)', padding: '12px', borderRadius: 10, border: '1px solid rgba(99, 102, 241, 0.25)', marginBottom: 12 }}>
-                    <label className="fpt-input-label" style={{ color: '#818cf8', fontWeight: 600 }}>
-                      🛡️ Xác minh chống bot: {mathChallenge.q} = ?
-                    </label>
-                    <input
-                      type="number"
-                      placeholder="Nhập kết quả số..."
-                      value={userMathAnswer}
-                      onChange={(e) => setUserMathAnswer(e.target.value)}
-                      className="fpt-text-input"
-                      required
-                      style={{ marginTop: 6 }}
-                    />
-                  </div>
-                )}
-
-                <div className="fpt-input-group">
-                  <label className="fpt-input-label">{authT.displayNameLabel}</label>
-                  <input
-                    type="text"
-                    placeholder={authT.displayNamePlaceholder}
-                    value={registerDisplayName}
-                    onChange={(e) => setRegisterDisplayName(e.target.value)}
-                    className="fpt-text-input"
-                    required
-                  />
-                </div>
-
-                <div className="fpt-input-group">
-                  <label className="fpt-input-label">{authT.registerEmailLabel}</label>
-                  <input
-                    type="email"
-                    placeholder={authT.emailPlaceholder}
-                    value={registerEmail}
-                    onChange={(e) => setRegisterEmail(e.target.value)}
-                    className="fpt-text-input"
-                    required
-                  />
-                </div>
-
-                <div className="fpt-input-group">
-                  <label className="fpt-input-label">{authT.passwordLabel}</label>
-                  <input
-                    type="password"
-                    placeholder={authT.passwordPlaceholder}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="fpt-text-input"
-                    required
-                  />
-                </div>
-
-                <div className="fpt-input-group">
-                  <label className="fpt-input-label">{authT.confirmPasswordLabel}</label>
-                  <input
-                    type="password"
-                    placeholder={authT.confirmPasswordPlaceholder}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="fpt-text-input"
-                    required
-                  />
-                </div>
-
-                {error && <div className="fpt-alert error">{error}</div>}
-                {authSuccess && <div className="fpt-alert success">{authSuccess}</div>}
-
-                <button type="submit" className="fpt-submit-primary" disabled={loading}>
-                  {loading ? authT.registeringBtn : authT.registerBtn}
-                </button>
-
-                <div className="fpt-register-switch">
-                  <span>{authT.hasAccount} </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setError('')
-                      setAuthSuccess('')
-                      setPassword('')
-                      setConfirmPassword('')
-                      setPage('login')
-                    }}
-                  >
-                    {authT.signInBtn}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        </div>
-      </div>
-    )
-  }
+  const activeThemeResolved = resolveActiveTheme()
 
   return (
     <div className={`telegram-app ${activeChat ? 'has-active-chat' : ''}`}>
-      {/* Telegram Floating Left Sidebar */}
+      {/* Zone 1: Modern Messenger Left Folder Rail (Desktop & Tablet) */}
+      <nav className="tg-folder-rail" aria-label="Điều hướng chính">
+        <button
+          type="button"
+          className={`tg-rail-menu-btn ${showMenu ? 'active' : ''}`}
+          onClick={() => setShowMenu((prev) => !prev)}
+          title="Menu"
+          aria-label="Menu"
+        >
+          <Menu size={20} strokeWidth={1.85} />
+        </button>
+
+        <button
+          type="button"
+          className={`tg-rail-btn ${!showHiddenSection && folderTab === 'all' ? 'active' : ''}`}
+          onClick={() => {
+            setShowHiddenSection(false)
+            setFolderTab('all')
+          }}
+        >
+          <MessageSquare size={20} strokeWidth={1.85} />
+          <span>Tất cả</span>
+        </button>
+
+        <button
+          type="button"
+          className={`tg-rail-btn ${!showHiddenSection && folderTab === 'friends' ? 'active' : ''}`}
+          onClick={() => {
+            setShowHiddenSection(false)
+            setFolderTab('friends')
+          }}
+        >
+          <Users size={20} strokeWidth={1.85} />
+          <span>Bạn bè</span>
+        </button>
+
+        {friendRequests.length > 0 && (
+          <button
+            type="button"
+            className={`tg-rail-btn tg-folder-tab-enter ${!showHiddenSection && folderTab === 'requests' ? 'active' : ''}`}
+            onClick={() => {
+              setShowHiddenSection(false)
+              setFolderTab('requests')
+              setFriendRequestsModalTab('received')
+              loadFriendRequests()
+              loadSentFriendRequests()
+            }}
+          >
+            <Inbox size={20} strokeWidth={1.85} />
+            <span>Lời mời</span>
+            <span className="tg-rail-badge">{friendRequests.length}</span>
+          </button>
+        )}
+
+        <div className="tg-rail-spacer" />
+
+        <button
+          type="button"
+          className="tg-rail-btn"
+          onClick={() => handleThemeChange(activeThemeResolved === 'light' ? 'dark' : 'light')}
+          title={activeThemeResolved === 'light' ? 'Chuyển sang tối' : 'Chuyển sang sáng'}
+        >
+          {activeThemeResolved === 'light' ? <Moon size={19} strokeWidth={1.85} /> : <Sun size={19} strokeWidth={1.85} />}
+          <span>{activeThemeResolved === 'light' ? 'Tối' : 'Sáng'}</span>
+        </button>
+
+        <button
+          type="button"
+          className="tg-rail-btn"
+          onClick={() => setShowSettingsModal(true)}
+          title="Cài đặt"
+        >
+          <Settings size={19} strokeWidth={1.85} />
+          <span>Cài đặt</span>
+        </button>
+      </nav>
+
+      {/* Zone 2: Conversation List Sidebar */}
       <aside className="tg-sidebar">
-        {/* Top Header: Hamburger Button + Search Bar */}
+        {/* Top Header: Hamburger Button (Mobile) + Search Bar + Add Friend */}
         <div className="tg-sidebar-header">
           <div className="tg-menu-wrapper" ref={menuRef}>
             <button
@@ -6150,18 +5862,13 @@ function App() {
               title="Menu"
               aria-label="Menu"
             >
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <line x1="3" y1="12" x2="21" y2="12"></line>
-                <line x1="3" y1="6" x2="21" y2="6"></line>
-                <line x1="3" y1="18" x2="21" y2="18"></line>
-              </svg>
+              <Menu size={20} strokeWidth={1.85} />
               {friendRequests.length > 0 && <span className="tg-menu-badge-dot" />}
             </button>
 
-            {/* Telegram Hamburger Dropdown Menu (Image 2) */}
+            {/* Dropdown Menu */}
             {showMenu && (
               <div className="tg-dropdown-menu" onClick={(e) => e.stopPropagation()}>
-                {/* User Info Header */}
                 <div
                   className="tg-menu-user"
                   onClick={() => {
@@ -6186,7 +5893,6 @@ function App() {
                   </div>
                 </div>
 
-                {/* 🔒 Bảo mật: Chỉ hiển thị cho tài khoản đăng ký Email/Mật khẩu (Ẩn nếu đăng nhập bằng OAuth/Google) */}
                 {!isOAuthUser && (
                   <button
                     className="tg-menu-item"
@@ -6200,17 +5906,12 @@ function App() {
                     }}
                   >
                     <span className="tg-menu-icon">
-                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-                      </svg>
+                      <Lock size={17} strokeWidth={1.85} />
                     </span>
                     <span>Bảo mật</span>
                   </button>
                 )}
 
-
-                {/* ⚙ Cài đặt */}
                 <button
                   className="tg-menu-item"
                   onClick={() => {
@@ -6219,14 +5920,11 @@ function App() {
                   }}
                 >
                   <span className="tg-menu-icon">
-                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                      <circle cx="12" cy="12" r="3"></circle>
-                      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-                    </svg>
+                    <Settings size={17} strokeWidth={1.85} />
                   </span>
                   <span>Cài đặt</span>
                   {(blockedUserIds.length + allHiddenChats.length) > 0 && (
-                    <span className="tg-menu-badge" style={{ background: '#3b82f6', color: '#fff', fontSize: 10 }}>
+                    <span className="tg-menu-badge">
                       {blockedUserIds.length + allHiddenChats.length}
                     </span>
                   )}
@@ -6234,7 +5932,6 @@ function App() {
 
                 <div className="tg-menu-divider" />
 
-                {/* Log Out */}
                 <button
                   className="tg-menu-item danger"
                   onClick={() => {
@@ -6243,11 +5940,7 @@ function App() {
                   }}
                 >
                   <span className="tg-menu-icon">
-                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
-                      <polyline points="16 17 21 12 16 7"></polyline>
-                      <line x1="21" y1="12" x2="9" y2="12"></line>
-                    </svg>
+                    <LogOut size={17} strokeWidth={1.85} />
                   </span>
                   <span>Đăng xuất</span>
                 </button>
@@ -6255,15 +5948,11 @@ function App() {
             )}
           </div>
 
-          {/* Telegram Search Bar */}
           <div className="tg-search-bar" style={{ flex: 1 }}>
-            <svg className="tg-search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
+            <Search className="tg-search-icon" size={16} strokeWidth={1.85} />
             <input
               type="text"
-              placeholder="Search"
+              placeholder="Tìm kiếm"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -6275,15 +5964,11 @@ function App() {
                 title="Xóa tìm kiếm"
                 aria-label="Xóa tìm kiếm"
               >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="18" y1="6" x2="6" y2="18"></line>
-                  <line x1="6" y1="6" x2="18" y2="18"></line>
-                </svg>
+                <X size={13} strokeWidth={2.2} />
               </button>
             )}
           </div>
 
-          {/* Nút Thêm bạn bè luôn luôn hiển thị ổn định trên thanh top */}
           <button
             type="button"
             className="tg-add-friend-header-btn"
@@ -6291,12 +5976,7 @@ function App() {
             title="Thêm bạn bè mới"
             aria-label="Thêm bạn bè mới"
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
-              <circle cx="8.5" cy="7" r="4"></circle>
-              <line x1="20" y1="8" x2="20" y2="14"></line>
-              <line x1="23" y1="11" x2="17" y2="11"></line>
-            </svg>
+            <UserPlus size={18} strokeWidth={1.85} />
           </button>
         </div>
 
@@ -6339,11 +6019,7 @@ function App() {
             {searchSuggestions.length > 0 && (
               <div className="tg-search-suggestions-box">
                 <div className="tg-search-suggestions-header">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="12" cy="12" r="10"></circle>
-                    <line x1="12" y1="16" x2="12" y2="12"></line>
-                    <line x1="12" y1="8" x2="12.01" y2="8"></line>
-                  </svg>
+                  <Info size={14} strokeWidth={1.9} />
                   <span>Gợi ý tìm kiếm liên quan:</span>
                 </div>
                 <div className="tg-search-suggestions-chips">
@@ -6355,7 +6031,7 @@ function App() {
                       onClick={() => setSearch(sug)}
                       title={`Tìm kiếm: "${sug}"`}
                     >
-                      <span className="tg-search-chip-icon">🔍</span>
+                      <Search size={12} strokeWidth={2} />
                       <span className="tg-search-chip-text">{sug}</span>
                     </button>
                   ))}
@@ -6592,7 +6268,9 @@ function App() {
                     searchGroupsResults.length === 0 &&
                     globalSearchResults.length === 0 && (
                       <div className="tg-empty-list">
-                        <div style={{ fontSize: 32, marginBottom: 8 }}>🔍</div>
+                        <div className="cc-empty-icon-box">
+                          <Search size={20} strokeWidth={1.85} />
+                        </div>
                         <p>Không tìm thấy người dùng hoặc tin nhắn nào khớp với "{search}"</p>
                       </div>
                     )}
@@ -6717,17 +6395,20 @@ function App() {
                       })
                     ) : (
                       <div className="tg-empty-list">
-                        <div style={{ fontSize: 32, marginBottom: 8 }}>📤</div>
+                        <div className="cc-empty-icon-box">
+                          <Send size={20} strokeWidth={1.85} />
+                        </div>
                         <p>Chưa gửi lời mời nào</p>
-                        <span style={{ fontSize: 12, color: '#727e90', display: 'block', maxWidth: 220, margin: '4px auto 0' }}>
+                        <span className="cc-empty-hint">
                           Các lời mời kết bạn bạn đã gửi đang chờ đối phương đồng ý sẽ hiển thị ở đây.
                         </span>
                         <button
                           className="secondary-button"
-                          style={{ marginTop: 14, fontSize: 12, padding: '7px 14px' }}
+                          style={{ marginTop: 10, fontSize: 13, height: 36, padding: '0 14px' }}
                           onClick={() => handleOpenAddFriendModal()}
                         >
-                          + Tìm & kết bạn mới
+                          <Plus size={14} strokeWidth={2} />
+                          <span>Tìm &amp; kết bạn mới</span>
                         </button>
                       </div>
                     )
@@ -6777,20 +6458,15 @@ function App() {
                               className="tg-req-accept-btn"
                               onClick={() => handleAcceptFriendRequest(req.id)}
                             >
-                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                                <polyline points="20 6 9 17 4 12"></polyline>
-                              </svg>
-                              Đồng ý
+                              <Check size={15} strokeWidth={2.2} />
+                              <span>Đồng ý</span>
                             </button>
                             <button
                               className="tg-req-reject-btn"
                               onClick={() => handleRejectFriendRequest(req.id)}
                             >
-                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                                <line x1="18" y1="6" x2="6" y2="18"></line>
-                                <line x1="6" y1="6" x2="18" y2="18"></line>
-                              </svg>
-                              Từ chối
+                              <X size={15} strokeWidth={2.2} />
+                              <span>Từ chối</span>
                             </button>
                           </div>
                         </div>
@@ -6798,17 +6474,20 @@ function App() {
                     })
                   ) : (
                     <div className="tg-empty-list">
-                      <div style={{ fontSize: 32, marginBottom: 8 }}>📬</div>
+                      <div className="cc-empty-icon-box">
+                        <Inbox size={20} strokeWidth={1.85} />
+                      </div>
                       <p>Không có lời mời kết bạn mới</p>
-                      <span style={{ fontSize: 12, color: '#727e90', display: 'block', maxWidth: 220, margin: '4px auto 0' }}>
+                      <span className="cc-empty-hint">
                         Khi có người gửi lời mời, bạn có thể đồng ý hoặc từ chối ngay tại đây.
                       </span>
                       <button
                         className="secondary-button"
-                        style={{ marginTop: 14, fontSize: 12, padding: '7px 14px' }}
+                        style={{ marginTop: 10, fontSize: 13, height: 36, padding: '0 14px' }}
                         onClick={() => handleOpenAddFriendModal()}
                       >
-                        + Thêm bạn bè mới
+                        <Plus size={14} strokeWidth={2} />
+                        <span>Thêm bạn bè mới</span>
                       </button>
                     </div>
                   )}
@@ -6840,10 +6519,8 @@ function App() {
                               }}
                             >
                               {item.id === CLOUDCHAT_BOT_ID || item.username === 'cloudchat' ? (
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', background: 'linear-gradient(135deg, #2563eb, #3b82f6)', borderRadius: '50%' }}>
-                                  <svg width="22" height="22" viewBox="0 0 24 24" fill="#ffffff">
-                                    <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z" />
-                                  </svg>
+                                <div className="cc-bot-avatar-badge">
+                                  <Cloud size={20} strokeWidth={2} />
                                 </div>
                               ) : item.avatar_url ? (
                                 <img
@@ -6865,7 +6542,11 @@ function App() {
                             <div className="tg-chat-info">
                               <div className="tg-chat-top">
                                 <span className="tg-chat-name" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                  {isPinned && <span className="tg-pin-icon" title="Đã ghim">📌</span>}
+                                  {isPinned && (
+                                    <span className="tg-pin-icon" title="Đã ghim">
+                                      <Pin size={13} strokeWidth={2.2} />
+                                    </span>
+                                  )}
                                   {isGroup ? item.name : getFriendName(item)}
                                   {(item.username === 'cloudchat') && <VerifiedBadge size={15} />}
                                   {isGroup && item.is_community && (
@@ -6897,16 +6578,13 @@ function App() {
                               type="button"
                               className="tg-chat-more-btn"
                               title="Tùy chọn cuộc trò chuyện"
+                              aria-label="Tùy chọn cuộc trò chuyện"
                               onClick={(e) => {
                                 e.stopPropagation()
                                 setActiveChatMenuId(isMenuOpen ? null : item.id)
                               }}
                             >
-                              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                                <circle cx="12" cy="5" r="2.2"></circle>
-                                <circle cx="12" cy="12" r="2.2"></circle>
-                                <circle cx="12" cy="19" r="2.2"></circle>
-                              </svg>
+                              <MoreVertical size={16} strokeWidth={2} />
                             </button>
 
                             {/* Dropdown Menu 3 chấm: Ghim chat, Ẩn chat */}
@@ -7019,12 +6697,16 @@ function App() {
                               <div className="tg-chat-info">
                                 <div className="tg-chat-top">
                                   <span className="tg-chat-name" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                    {isPinned && <span className="tg-pin-icon" title="Đã ghim">📌</span>}
+                                    {isPinned && (
+                                      <span className="tg-pin-icon" title="Đã ghim">
+                                        <Pin size={13} strokeWidth={2.2} />
+                                      </span>
+                                    )}
                                     {getFriendName(friend)}
                                   </span>
                                 </div>
                                 <div className="tg-chat-bottom">
-                                  <span className="tg-chat-preview" style={{ color: friend.is_online ? '#22c55e' : undefined, fontSize: 12 }}>
+                                  <span className={`tg-chat-preview ${friend.is_online ? 'online-text' : ''}`}>
                                     {friend.is_online ? 'Đang hoạt động' : `@${friend.username}`}
                                   </span>
                                 </div>
@@ -7037,16 +6719,13 @@ function App() {
                                 type="button"
                                 className="tg-chat-more-btn"
                                 title="Tùy chọn cuộc trò chuyện"
+                                aria-label="Tùy chọn cuộc trò chuyện"
                                 onClick={(e) => {
                                   e.stopPropagation()
                                   setActiveChatMenuId(isMenuOpen ? null : friend.id)
                                 }}
                               >
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                                  <circle cx="12" cy="5" r="2.2"></circle>
-                                  <circle cx="12" cy="12" r="2.2"></circle>
-                                  <circle cx="12" cy="19" r="2.2"></circle>
-                                </svg>
+                                <MoreVertical size={16} strokeWidth={2} />
                               </button>
 
                               {/* Dropdown Menu 3 chấm */}
@@ -7134,18 +6813,14 @@ function App() {
                       setActiveChat(null)
                     }}
                     title="Quay lại danh sách chat"
+                    aria-label="Quay lại danh sách chat"
                   >
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                      <line x1="19" y1="12" x2="5" y2="12"></line>
-                      <polyline points="12 19 5 12 12 5"></polyline>
-                    </svg>
+                    <ArrowLeft size={19} strokeWidth={1.85} />
                   </button>
                   <div className="tg-avatar sm">
                     {activeChat.id === CLOUDCHAT_BOT_ID || activeChat.username === 'cloudchat' ? (
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', background: 'linear-gradient(135deg, #2563eb, #3b82f6)', borderRadius: '50%' }}>
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="#ffffff">
-                          <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z" />
-                        </svg>
+                      <div className="cc-bot-avatar-badge">
+                        <Cloud size={18} strokeWidth={2} />
                       </div>
                     ) : activeChat.avatar_url ? (
                       <img
@@ -7183,29 +6858,22 @@ function App() {
 
                 <div className="tg-header-actions">
 
-                  {/* Nút tìm kiếm trong đoạn chat */}
                   <button
                     className={`tg-icon-btn ${showChatSearch ? 'active' : ''}`}
                     title="Tìm kiếm trong đoạn chat"
+                    aria-label="Tìm kiếm trong đoạn chat"
                     onClick={() => setShowChatSearch((prev) => !prev)}
                   >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <circle cx="11" cy="11" r="8"></circle>
-                      <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                    </svg>
+                    <Search size={18} strokeWidth={1.85} />
                   </button>
 
-                  {/* Nút i để xem Thông tin hội thoại */}
                   <button
                     className={`tg-icon-btn ${showChatInfo ? 'active' : ''}`}
                     title="Thông tin hội thoại"
+                    aria-label="Thông tin hội thoại"
                     onClick={() => setShowChatInfo((prev) => !prev)}
                   >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <circle cx="12" cy="12" r="10"></circle>
-                      <line x1="12" y1="16" x2="12" y2="12"></line>
-                      <line x1="12" y1="8" x2="12.01" y2="8"></line>
-                    </svg>
+                    <Info size={18} strokeWidth={1.85} />
                   </button>
                 </div>
               </header>
@@ -7214,10 +6882,7 @@ function App() {
               {showChatSearch && (
                 <div className="tg-inchat-search-bar">
                   <div className="tg-inchat-search-input-wrap">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ color: '#727e90' }}>
-                      <circle cx="11" cy="11" r="8"></circle>
-                      <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                    </svg>
+                    <Search size={15} strokeWidth={1.9} style={{ color: 'var(--cc-text-secondary)', flexShrink: 0 }} />
                     <input
                       type="text"
                       placeholder="Tìm kiếm tin nhắn trong đoạn chat..."
@@ -7238,28 +6903,31 @@ function App() {
                     <button
                       className="tg-search-nav-btn"
                       title="Tin nhắn trước"
+                      aria-label="Tin nhắn trước"
                       onClick={handlePrevSearchMatch}
                       disabled={matchingMessageIds.length === 0}
                     >
-                      ▲
+                      <ChevronUp size={15} strokeWidth={2} />
                     </button>
                     <button
                       className="tg-search-nav-btn"
                       title="Tin nhắn tiếp theo"
+                      aria-label="Tin nhắn tiếp theo"
                       onClick={handleNextSearchMatch}
                       disabled={matchingMessageIds.length === 0}
                     >
-                      ▼
+                      <ChevronDown size={15} strokeWidth={2} />
                     </button>
                     <button
                       className="tg-search-nav-btn"
                       title="Đóng tìm kiếm"
+                      aria-label="Đóng tìm kiếm"
                       onClick={() => {
                         setShowChatSearch(false)
                         setChatSearchQuery('')
                       }}
                     >
-                      ✕
+                      <X size={15} strokeWidth={2} />
                     </button>
                   </div>
                 </div>
@@ -7276,10 +6944,8 @@ function App() {
                   <div className="tg-empty-chat-state">
                     <div className="tg-avatar lg">
                       {activeChat.id === CLOUDCHAT_BOT_ID || activeChat.username === 'cloudchat' ? (
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', background: 'linear-gradient(135deg, #2563eb, #3b82f6)', borderRadius: '50%' }}>
-                          <svg width="42" height="42" viewBox="0 0 24 24" fill="#ffffff">
-                            <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z" />
-                          </svg>
+                        <div className="cc-bot-avatar-badge">
+                          <Cloud size={34} strokeWidth={2} />
                         </div>
                       ) : activeChat.avatar_url ? (
                         <img src={activeChat.avatar_url} alt="" className="avatar-img" />
@@ -7311,7 +6977,8 @@ function App() {
                                 if (req) handleAcceptFriendRequest(req.id)
                               }}
                             >
-                              ✓ Đồng ý kết bạn
+                              <Check size={15} strokeWidth={2.2} />
+                              <span>Đồng ý kết bạn</span>
                             </button>
                             <button
                               type="button"
@@ -7321,7 +6988,8 @@ function App() {
                                 if (req) handleRejectFriendRequest(req.id)
                               }}
                             >
-                              ✕ Từ chối
+                              <X size={15} strokeWidth={2.2} />
+                              <span>Từ chối</span>
                             </button>
                           </div>
                         ) : sentFriendRequests.some((r) => String(r.friend_id) === String(activeChat.id) || String(r.id) === String(activeChat.id)) ? (
@@ -7331,7 +6999,8 @@ function App() {
                             disabled
                             style={{ opacity: 0.85, cursor: 'default' }}
                           >
-                            ⏳ Đã gửi lời mời (Đang chờ đồng ý)
+                            <Clock size={14} strokeWidth={2} />
+                            <span>Đã gửi lời mời (Đang chờ đồng ý)</span>
                           </button>
                         ) : (
                           <button
@@ -7340,7 +7009,8 @@ function App() {
                             onClick={() => handleSendFriendRequest(activeChat.id)}
                             disabled={searchFriendLoading}
                           >
-                            {searchFriendLoading ? 'Đang gửi...' : '+ Gửi lời mời kết bạn'}
+                            <UserPlus size={15} strokeWidth={2} />
+                            <span>{searchFriendLoading ? 'Đang gửi...' : 'Gửi lời mời kết bạn'}</span>
                           </button>
                         )}
                       </div>
@@ -7444,36 +7114,30 @@ function App() {
                                   <div className="tg-msg-actions" style={{ position: 'relative' }}>
                                     <button
                                       className={`tg-msg-act-btn ${isActionMenuOpen ? 'active' : ''}`}
-                                      title="Tùy chọn tin nhắn (...)"
+                                      title="Tùy chọn tin nhắn"
+                                      aria-label="Tùy chọn tin nhắn"
                                       onClick={(e) => {
                                         e.stopPropagation()
                                         setActiveActionMsgId((curr) => (curr === item.id ? null : item.id))
                                       }}
                                     >
-                                      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                                        <circle cx="5" cy="12" r="2.2"></circle>
-                                        <circle cx="12" cy="12" r="2.2"></circle>
-                                        <circle cx="19" cy="12" r="2.2"></circle>
-                                      </svg>
+                                      <MoreHorizontal size={15} strokeWidth={2} />
                                     </button>
                                     <button
                                       className="tg-msg-act-btn"
-                                      title="Chia sẻ (Share / Forward)"
+                                      title="Chia sẻ / Chuyển tiếp"
+                                      aria-label="Chia sẻ"
                                       onClick={() => handleStartShare(item)}
                                     >
-                                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                        <polyline points="15 14 20 9 15 4"></polyline>
-                                        <path d="M4 20v-7a4 4 0 0 1 4-4h12"></path>
-                                      </svg>
+                                      <Forward size={14} strokeWidth={2} />
                                     </button>
                                     <button
                                       className="tg-msg-act-btn"
-                                      title="Trả lời (Reply)"
+                                      title="Trả lời"
+                                      aria-label="Trả lời"
                                       onClick={() => handleStartReply(item)}
                                     >
-                                      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                                        <path d="M9.983 3v7.391c0 5.704-3.731 9.57-8.983 10.609l-.995-2.151c2.432-.917 3.995-3.638 3.995-5.849h-4v-10h9.983zm14.017 0v7.391c0 5.704-3.748 9.571-9 10.609l-.996-2.151c2.433-.917 3.996-3.638 3.996-5.849h-3.983v-10h9.983z" />
-                                      </svg>
+                                      <Reply size={14} strokeWidth={2} />
                                     </button>
 
                                     {/* Popover Menu khi ấn nút ... (Tin nhắn của tôi) */}
@@ -7490,10 +7154,7 @@ function App() {
                                             handleCopyMessage(item.content)
                                           }}
                                         >
-                                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-                                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                                          </svg>
+                                          <Copy size={14} strokeWidth={2} style={{ flexShrink: 0 }} />
                                           <span>Sao chép</span>
                                         </button>
                                         {!isRevoked && (
@@ -7502,10 +7163,7 @@ function App() {
                                             className="tg-popover-item danger"
                                             onClick={() => handleRecallMessage(item.id)}
                                           >
-                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-                                              <circle cx="12" cy="12" r="10"></circle>
-                                              <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line>
-                                            </svg>
+                                            <Ban size={14} strokeWidth={2} style={{ flexShrink: 0 }} />
                                             <span>Thu hồi</span>
                                           </button>
                                         )}
@@ -7514,10 +7172,7 @@ function App() {
                                           className="tg-popover-item danger"
                                           onClick={() => handleDeleteForMe(item.id)}
                                         >
-                                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-                                            <polyline points="3 6 5 6 21 6"></polyline>
-                                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                                          </svg>
+                                          <Trash2 size={14} strokeWidth={2} style={{ flexShrink: 0 }} />
                                           <span>Xoá chỉ ở phía tôi</span>
                                         </button>
                                       </div>
@@ -7601,7 +7256,17 @@ function App() {
                                           </div>
                                         )}
                                       </div>
-                                      {isLatestMine && !isEmojiOnly && (
+                                      {!isEmojiOnly && !isRevoked && (
+                                        <div className="tg-inline-msg-meta">
+                                          <span>{formatTime(item.created_at)}</span>
+                                          {isMine && (
+                                            <span className={`tg-msg-tick ${item.is_read ? 'read' : 'sent'}`} title={item.is_read ? 'Đã xem' : 'Đã gửi'}>
+                                              {item.is_read ? <CheckCheck size={14} strokeWidth={2.2} /> : <Check size={14} strokeWidth={2.2} />}
+                                            </span>
+                                          )}
+                                        </div>
+                                      )}
+                                      {isLatestMine && isEmojiOnly && (
                                         <div className="tg-msg-meta status-only">
                                           <span className={`tg-msg-receipt ${item.is_read ? 'read' : 'sent'}`}>
                                             {item.is_read ? 'Đã xem' : 'Đã gửi'}
@@ -7617,36 +7282,30 @@ function App() {
                                   <div className="tg-msg-actions" style={{ position: 'relative' }}>
                                     <button
                                       className="tg-msg-act-btn"
-                                      title="Trả lời (Reply)"
+                                      title="Trả lời"
+                                      aria-label="Trả lời"
                                       onClick={() => handleStartReply(item)}
                                     >
-                                      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                                        <path d="M9.983 3v7.391c0 5.704-3.731 9.57-8.983 10.609l-.995-2.151c2.432-.917 3.995-3.638 3.995-5.849h-4v-10h9.983zm14.017 0v7.391c0 5.704-3.748 9.571-9 10.609l-.996-2.151c2.433-.917 3.996-3.638 3.996-5.849h-3.983v-10h9.983z" />
-                                      </svg>
+                                      <Reply size={14} strokeWidth={2} />
                                     </button>
                                     <button
                                       className="tg-msg-act-btn"
-                                      title="Chia sẻ (Share / Forward)"
+                                      title="Chia sẻ / Chuyển tiếp"
+                                      aria-label="Chia sẻ"
                                       onClick={() => handleStartShare(item)}
                                     >
-                                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                        <polyline points="15 14 20 9 15 4"></polyline>
-                                        <path d="M4 20v-7a4 4 0 0 1 4-4h12"></path>
-                                      </svg>
+                                      <Forward size={14} strokeWidth={2} />
                                     </button>
                                     <button
                                       className={`tg-msg-act-btn ${isActionMenuOpen ? 'active' : ''}`}
-                                      title="Tùy chọn tin nhắn (...)"
+                                      title="Tùy chọn tin nhắn"
+                                      aria-label="Tùy chọn tin nhắn"
                                       onClick={(e) => {
                                         e.stopPropagation()
                                         setActiveActionMsgId((curr) => (curr === item.id ? null : item.id))
                                       }}
                                     >
-                                      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                                        <circle cx="5" cy="12" r="2.2"></circle>
-                                        <circle cx="12" cy="12" r="2.2"></circle>
-                                        <circle cx="19" cy="12" r="2.2"></circle>
-                                      </svg>
+                                      <MoreHorizontal size={15} strokeWidth={2} />
                                     </button>
 
                                     {/* Popover Menu khi ấn nút ... (Tin nhắn người khác) */}
@@ -7663,10 +7322,7 @@ function App() {
                                             handleCopyMessage(item.content)
                                           }}
                                         >
-                                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-                                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                                          </svg>
+                                          <Copy size={14} strokeWidth={2} style={{ flexShrink: 0 }} />
                                           <span>Sao chép</span>
                                         </button>
                                         <button
@@ -7674,10 +7330,7 @@ function App() {
                                           className="tg-popover-item danger"
                                           onClick={() => handleDeleteForMe(item.id)}
                                         >
-                                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-                                            <polyline points="3 6 5 6 21 6"></polyline>
-                                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                                          </svg>
+                                          <Trash2 size={14} strokeWidth={2} style={{ flexShrink: 0 }} />
                                           <span>Xoá chỉ ở phía tôi</span>
                                         </button>
                                       </div>
@@ -7773,8 +7426,9 @@ function App() {
                     className="tg-reply-bar-close"
                     onClick={() => setReplyingMessage(null)}
                     title="Hủy trả lời"
+                    aria-label="Hủy trả lời"
                   >
-                    ✕
+                    <X size={15} strokeWidth={2} />
                   </button>
                 </div>
               )}
@@ -7790,7 +7444,9 @@ function App() {
                       onClick={() => setPreviewMediaUrl(pendingAttachment.url)}
                     />
                   ) : (
-                    <div className="tg-attach-file-icon">📄</div>
+                    <div className="tg-attach-file-icon">
+                      <FileText size={18} strokeWidth={1.85} />
+                    </div>
                   )}
                   <div className="tg-attach-preview-info">
                     <span className="tg-attach-preview-name">{pendingAttachment.name}</span>
@@ -7800,14 +7456,15 @@ function App() {
                     type="button"
                     className="tg-attach-preview-close"
                     title="Hủy tệp đính kèm"
+                    aria-label="Hủy tệp đính kèm"
                     onClick={() => setPendingAttachment(null)}
                   >
-                    ✕
+                    <X size={15} strokeWidth={2} />
                   </button>
                 </div>
               )}
 
-              {/* Giao diện ghi âm tin nhắn thoại (Voice Note) Khớp chuẩn 100% Ảnh 2 */}
+              {/* Giao diện ghi âm tin nhắn thoại (Voice Note) */}
               {isRecordingVoice ? (
                 <div className="tg-voice-recording-container">
                   <button
@@ -7815,19 +7472,14 @@ function App() {
                     className="tg-voice-trash-btn"
                     onClick={handleCancelVoiceRecord}
                     title="Hủy ghi âm"
+                    aria-label="Hủy ghi âm"
                   >
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="3 6 5 6 21 6"></polyline>
-                      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                      <line x1="10" y1="11" x2="10" y2="17"></line>
-                      <line x1="14" y1="11" x2="14" y2="17"></line>
-                    </svg>
+                    <Trash2 size={18} strokeWidth={1.9} />
                   </button>
 
                   <div className="tg-voice-recording-pill">
                     <div className="tg-voice-recording-dot" />
 
-                    {/* Dải sóng chấm tím animated giống Ảnh 2 */}
                     <div className="tg-voice-waveform-dots">
                       {Array.from({ length: 44 }).map((_, i) => (
                         <span
@@ -7841,42 +7493,28 @@ function App() {
                       ))}
                     </div>
 
-                    {/* Đồng hồ số vàng hổ phách dạng 0:03,30 giống Ảnh 2 */}
                     <span className="tg-recording-time-amber">
                       {formatVoiceCentiseconds(voiceDurationMs)}
                     </span>
 
-                    {/* Nút điều khiển: Tạm dừng / Tiếp tục */}
                     <button
                       type="button"
                       className="tg-voice-icon-ctrl-btn"
                       onClick={handleTogglePauseVoice}
-                      title={isVoicePaused ? "Tiếp tục ghi âm" : "Tạm dừng"}
+                      title={isVoicePaused ? 'Tiếp tục ghi âm' : 'Tạm dừng'}
+                      aria-label={isVoicePaused ? 'Tiếp tục ghi âm' : 'Tạm dừng'}
                     >
-                      {isVoicePaused ? (
-                        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-                          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2"></circle>
-                          <polygon points="10 8 16 12 10 16 10 8"></polygon>
-                        </svg>
-                      ) : (
-                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <circle cx="12" cy="12" r="9"></circle>
-                          <line x1="10" y1="9" x2="10" y2="15" strokeWidth="2.2" strokeLinecap="round"></line>
-                          <line x1="14" y1="9" x2="14" y2="15" strokeWidth="2.2" strokeLinecap="round"></line>
-                        </svg>
-                      )}
+                      {isVoicePaused ? <Play size={18} strokeWidth={2} fill="currentColor" /> : <Pause size={18} strokeWidth={2} fill="currentColor" />}
                     </button>
 
-                    {/* Nút gửi hình tròn tím máy bay giấy giống Ảnh 2 */}
                     <button
                       type="button"
                       className="tg-voice-send-circle-btn"
                       onClick={handleStopAndSendVoice}
                       title="Gửi tin nhắn thoại"
+                      aria-label="Gửi tin nhắn thoại"
                     >
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"></path>
-                      </svg>
+                      <Send size={16} strokeWidth={2} />
                     </button>
                   </div>
                 </div>
@@ -7896,8 +7534,9 @@ function App() {
                     return (
                       <div className="tg-friend-action-bar blocked-notice">
                         <div className="tg-friend-bar-info">
-                          <span className="tg-friend-bar-title" style={{ color: '#f87171' }}>
-                            🚫 Bạn đã chặn {name}
+                          <span className="tg-friend-bar-title">
+                            <Ban size={15} strokeWidth={2} />
+                            <span>Bạn đã chặn {name}</span>
                           </span>
                           <span className="tg-friend-bar-sub">
                             Mở chặn nếu bạn muốn kết bạn lại và tiếp tục trò chuyện
@@ -7907,7 +7546,6 @@ function App() {
                           <button
                             type="button"
                             className="secondary-button tg-friend-bar-btn"
-                            style={{ color: '#38bdf8', borderColor: 'rgba(56, 189, 248, 0.4)' }}
                             onClick={() => handleToggleBlockUser(activeChat)}
                           >
                             Bỏ chặn
@@ -7922,8 +7560,9 @@ function App() {
                     return (
                       <div className="tg-friend-action-bar blocked-notice">
                         <div className="tg-friend-bar-info">
-                          <span className="tg-friend-bar-title" style={{ color: '#f87171' }}>
-                            🚫 Không thể gửi tin nhắn hoặc kết bạn
+                          <span className="tg-friend-bar-title">
+                            <Ban size={15} strokeWidth={2} />
+                            <span>Không thể gửi tin nhắn hoặc kết bạn</span>
                           </span>
                           <span className="tg-friend-bar-sub">
                             Người dùng này hiện không thể nhận tin nhắn hoặc lời mời kết bạn từ bạn
@@ -7941,11 +7580,22 @@ function App() {
                     <div className="tg-friend-action-bar">
                       <div className="tg-friend-bar-info">
                         <span className="tg-friend-bar-title">
-                          {incomingReq
-                            ? `👋 ${name} đã gửi lời mời kết bạn`
-                            : outgoingReq
-                            ? `⏳ Đang chờ ${name} đồng ý kết bạn`
-                            : `💬 Để nhắn tin, bạn cần kết bạn với ${name}`}
+                          {incomingReq ? (
+                            <>
+                              <UserPlus size={15} strokeWidth={2} />
+                              <span>{name} đã gửi lời mời kết bạn</span>
+                            </>
+                          ) : outgoingReq ? (
+                            <>
+                              <Clock size={15} strokeWidth={2} />
+                              <span>Đang chờ {name} đồng ý kết bạn</span>
+                            </>
+                          ) : (
+                            <>
+                              <MessageSquare size={15} strokeWidth={2} />
+                              <span>Để nhắn tin, bạn cần kết bạn với {name}</span>
+                            </>
+                          )}
                         </span>
                         <span className="tg-friend-bar-sub">
                           {incomingReq
@@ -7963,14 +7613,16 @@ function App() {
                               className="primary-button tg-friend-bar-btn"
                               onClick={() => handleAcceptFriendRequest(incomingReq.id)}
                             >
-                              ✓ Đồng ý
+                              <Check size={14} strokeWidth={2.2} />
+                              <span>Đồng ý</span>
                             </button>
                             <button
                               type="button"
                               className="secondary-button tg-friend-bar-btn"
                               onClick={() => handleRejectFriendRequest(incomingReq.id)}
                             >
-                              ✕ Từ chối
+                              <X size={14} strokeWidth={2.2} />
+                              <span>Từ chối</span>
                             </button>
                           </>
                         ) : outgoingReq ? (
@@ -7988,7 +7640,8 @@ function App() {
                             onClick={() => handleSendFriendRequest(activeChat.id)}
                             disabled={searchFriendLoading}
                           >
-                            {searchFriendLoading ? 'Đang gửi...' : '+ Kết bạn'}
+                            <UserPlus size={14} strokeWidth={2} />
+                            <span>{searchFriendLoading ? 'Đang gửi...' : 'Kết bạn'}</span>
                           </button>
                         )}
                       </div>
@@ -8003,11 +7656,10 @@ function App() {
                       type="button"
                       className={`tg-icon-btn tg-attach-btn ${showAttachMenu ? 'active' : ''}`}
                       title="Đính kèm ảnh / video / tệp tin"
+                      aria-label="Đính kèm tệp"
                       onClick={handleAttachmentClick}
                     >
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
-                      </svg>
+                      <Paperclip size={18} strokeWidth={1.85} />
                     </button>
 
                     {/* Popup menu đính kèm: Chỉ hiện trên mobile khi bấm kẹp ghim */}
@@ -8021,7 +7673,9 @@ function App() {
                             cameraInputRef.current?.click()
                           }}
                         >
-                          <span className="tg-attach-icon">📷</span>
+                          <span className="tg-attach-icon">
+                            <Camera size={16} strokeWidth={1.85} />
+                          </span>
                           <span>Camera</span>
                         </button>
                         <button
@@ -8032,7 +7686,9 @@ function App() {
                             photoInputRef.current?.click()
                           }}
                         >
-                          <span className="tg-attach-icon">🖼️</span>
+                          <span className="tg-attach-icon">
+                            <ImageIcon size={16} strokeWidth={1.85} />
+                          </span>
                           <span>Photos</span>
                         </button>
                         <button
@@ -8043,7 +7699,9 @@ function App() {
                             documentInputRef.current?.click()
                           }}
                         >
-                          <span className="tg-attach-icon">📁</span>
+                          <span className="tg-attach-icon">
+                            <FileText size={16} strokeWidth={1.85} />
+                          </span>
                           <span>Tệp tin</span>
                         </button>
                       </div>
@@ -8063,7 +7721,9 @@ function App() {
                             onMouseEnter={() => setMentionSelectedIndex(idx)}
                           >
                             {cand.isEveryone ? (
-                              <div className="tg-mention-item-avatar everyone">📢</div>
+                              <div className="tg-mention-item-avatar everyone">
+                                <Megaphone size={15} strokeWidth={1.85} />
+                              </div>
                             ) : (
                               <div
                                 className="tg-mention-item-avatar"
@@ -8167,10 +7827,9 @@ function App() {
                       onClick={handleSend}
                       disabled={chatLoading}
                       title="Gửi"
+                      aria-label="Gửi"
                     >
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"></path>
-                      </svg>
+                      <Send size={16} strokeWidth={2} />
                     </button>
                   ) : (
                     <button
@@ -8178,20 +7837,26 @@ function App() {
                       className="tg-send-btn tg-mic-btn"
                       onClick={handleStartVoiceRecord}
                       title="Nhấn để gửi tin nhắn thoại"
+                      aria-label="Ghi âm tin nhắn thoại"
                     >
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ stroke: '#ffffff', color: '#ffffff' }}>
-                        <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" stroke="#ffffff"></path>
-                        <path d="M19 10v2a7 7 0 0 1-14 0v-2" stroke="#ffffff"></path>
-                        <line x1="12" y1="19" x2="12" y2="23" stroke="#ffffff"></line>
-                        <line x1="8" y1="23" x2="16" y2="23" stroke="#ffffff"></line>
-                      </svg>
+                      <Mic size={17} strokeWidth={1.9} />
                     </button>
                   )}
                 </div>
               )}
             </div>
           ) : (
-            <div className="tg-no-chat-selected" />
+            <div className="tg-no-chat-selected">
+              <div className="cc-empty-workspace">
+                <div className="cc-empty-workspace-icon">
+                  <MessageSquare size={24} strokeWidth={1.85} />
+                </div>
+                <h3>Chọn một cuộc trò chuyện</h3>
+                <p>
+                  Chọn một người bạn từ danh sách bên trái hoặc tìm kiếm để bắt đầu nhắn tin.
+                </p>
+              </div>
+            </div>
           )}
         </ErrorBoundary>
       </main>
@@ -8211,11 +7876,9 @@ function App() {
                   className="tg-icon-btn tg-info-back-btn"
                   onClick={() => setShowChatInfo(false)}
                   title="Quay lại đoạn chat"
+                  aria-label="Quay lại đoạn chat"
                 >
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <line x1="19" y1="12" x2="5" y2="12"></line>
-                    <polyline points="12 19 5 12 12 5"></polyline>
-                  </svg>
+                  <ArrowLeft size={19} strokeWidth={1.85} />
                 </button>
                 <h3>Thông tin hội thoại</h3>
               </div>
@@ -8223,8 +7886,9 @@ function App() {
                 className="tg-icon-btn tg-info-close-btn"
                 onClick={() => setShowChatInfo(false)}
                 title="Đóng thông tin hội thoại"
+                aria-label="Đóng thông tin hội thoại"
               >
-                ✕
+                <X size={18} strokeWidth={1.85} />
               </button>
             </div>
 
@@ -8252,6 +7916,7 @@ function App() {
                     <button
                       className="tg-edit-nickname-btn"
                       title="Đặt tên gợi nhớ (chỉ mình bạn nhìn thấy)"
+                      aria-label="Đặt tên gợi nhớ"
                       onClick={() => {
                         setNicknameInput(
                           nicknames[activeChat.id] ||
@@ -8262,10 +7927,7 @@ function App() {
                         setEditingNickname(true)
                       }}
                     >
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-                        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-                      </svg>
+                      <Pencil size={14} strokeWidth={1.9} />
                     </button>
                   )}
                 </div>
@@ -8293,7 +7955,9 @@ function App() {
                   }
                 >
                   <span>Ảnh/Video ({chatMediaItems.length})</span>
-                  <span className="chevron">▾</span>
+                  <span className="chevron">
+                    <ChevronDown size={16} strokeWidth={2} />
+                  </span>
                 </button>
 
                 {accordionOpen.media && (
@@ -8328,7 +7992,17 @@ function App() {
                             className="tg-view-all-btn"
                             onClick={() => setShowAllMedia((prev) => !prev)}
                           >
-                            {showAllMedia ? 'Thu gọn ▴' : `Xem tất cả (${chatMediaItems.length}) ▾`}
+                            {showAllMedia ? (
+                              <>
+                                <span>Thu gọn</span>
+                                <ChevronUp size={14} strokeWidth={2} />
+                              </>
+                            ) : (
+                              <>
+                                <span>Xem tất cả ({chatMediaItems.length})</span>
+                                <ChevronDown size={14} strokeWidth={2} />
+                              </>
+                            )}
                           </button>
                         )}
                       </>
@@ -8350,7 +8024,9 @@ function App() {
                   }
                 >
                   <span>File ({chatFileItems.length})</span>
-                  <span className="chevron">▾</span>
+                  <span className="chevron">
+                    <ChevronDown size={16} strokeWidth={2} />
+                  </span>
                 </button>
 
                 {accordionOpen.files && (
@@ -8374,12 +8050,9 @@ function App() {
                               download={file.name}
                               className="tg-file-download-action-btn"
                               title={`Tải xuống ${file.name}`}
+                              aria-label={`Tải xuống ${file.name}`}
                             >
-                              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                                <polyline points="7 10 12 15 17 10"></polyline>
-                                <line x1="12" y1="15" x2="12" y2="3"></line>
-                              </svg>
+                              <Download size={16} strokeWidth={1.9} />
                             </a>
                           </div>
                         ))}
@@ -8402,7 +8075,9 @@ function App() {
                   }
                 >
                   <span>Link ({chatLinkItems.length})</span>
-                  <span className="chevron">▾</span>
+                  <span className="chevron">
+                    <ChevronDown size={16} strokeWidth={2} />
+                  </span>
                 </button>
 
                 {accordionOpen.links && (
@@ -8419,19 +8094,13 @@ function App() {
                           >
                             <div className={`tg-link-icon-box ${link.iconType || 'generic'}`}>
                               {link.iconType === 'github' ? (
-                                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
                                   <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
                                 </svg>
                               ) : link.iconType === 'meet' ? (
-                                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-                                  <rect x="2" y="5" width="13" height="14" rx="2" fill="#ffbb00" />
-                                  <polygon points="17 9 22 6 22 18 17 15" fill="#f44336" />
-                                </svg>
+                                <Video size={17} strokeWidth={1.85} />
                               ) : (
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
-                                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
-                                </svg>
+                                <Link2 size={17} strokeWidth={1.85} />
                               )}
                             </div>
 
@@ -8455,60 +8124,21 @@ function App() {
 
               {/* Nút Xoá lịch sử & Chặn / Bỏ chặn người dùng */}
               {activeChat.id !== CLOUDCHAT_BOT_ID && activeChat.username !== 'cloudchat' && friends.some((f) => String(f.id) === String(activeChat.id)) && (
-                <div className="tg-sidebar-block-action" style={{ padding: "16px 20px", marginTop: 12 }}>
+                <div className="tg-sidebar-block-action">
                   <button
                     type="button"
                     className="tg-clear-history-btn"
                     onClick={() => handleClearChatHistory(activeChat)}
-                    style={{
-                      width: "100%",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 8,
-                      padding: "11px 16px",
-                      borderRadius: 12,
-                      background: "rgba(239, 68, 68, 0.08)",
-                      border: "1px solid rgba(239, 68, 68, 0.25)",
-                      color: "#ef4444",
-                      fontSize: 14,
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      marginBottom: 10,
-                      transition: "all 0.2s ease",
-                    }}
                   >
+                    <Trash2 size={16} strokeWidth={1.9} />
                     <span>Xoá lịch sử trò chuyện</span>
                   </button>
                   <button
                     type="button"
-                    className="tg-block-user-btn"
+                    className={`tg-block-user-btn ${blockedUserIds.includes(String(activeChat.id)) ? 'unblock' : ''}`}
                     onClick={() => handleToggleBlockUser(activeChat)}
-                    style={{
-                      width: "100%",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 8,
-                      padding: "11px 16px",
-                      borderRadius: 12,
-                      background: blockedUserIds.includes(String(activeChat.id))
-                        ? "rgba(34, 197, 94, 0.12)"
-                        : "rgba(239, 68, 68, 0.12)",
-                      border: blockedUserIds.includes(String(activeChat.id))
-                        ? "1px solid rgba(34, 197, 94, 0.4)"
-                        : "1px solid rgba(239, 68, 68, 0.4)",
-                      color: blockedUserIds.includes(String(activeChat.id)) ? "#22c55e" : "#ef4444",
-                      fontSize: 14,
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      transition: "all 0.2s ease",
-                    }}
                   >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                      <circle cx="12" cy="12" r="10"></circle>
-                      <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line>
-                    </svg>
+                    <Ban size={16} strokeWidth={1.9} />
                     <span>{blockedUserIds.includes(String(activeChat.id)) ? 'Bỏ chặn người dùng' : 'Chặn người dùng'}</span>
                   </button>
                 </div>
@@ -8528,20 +8158,18 @@ function App() {
                 download="photo.png"
                 className="tg-lightbox-download"
                 title="Tải ảnh xuống"
+                aria-label="Tải ảnh xuống"
                 onClick={(e) => e.stopPropagation()}
               >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                  <polyline points="7 10 12 15 17 10"></polyline>
-                  <line x1="12" y1="15" x2="12" y2="3"></line>
-                </svg>
+                <Download size={19} strokeWidth={1.9} />
               </a>
               <button
                 className="tg-lightbox-close"
                 onClick={() => setPreviewMediaUrl(null)}
                 title="Đóng xem ảnh"
+                aria-label="Đóng xem ảnh"
               >
-                ✕
+                <X size={19} strokeWidth={1.9} />
               </button>
             </div>
             {/\.(mp4|webm|mov|ogg)(\?.*)?$/i.test(previewMediaUrl) || (typeof previewMediaUrl === 'string' && previewMediaUrl.startsWith('data:video/')) ? (
@@ -8559,18 +8187,20 @@ function App() {
           <div className="modal-card tg-requests-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div className="modal-title-wrap">
-                <div className="modal-icon">✉️</div>
+                <div className="modal-icon">
+                  <Mail size={18} strokeWidth={1.85} />
+                </div>
                 <div>
                   <h3>Lời mời kết bạn</h3>
-
                 </div>
               </div>
               <button
                 className="modal-close-button"
                 onClick={() => setShowFriendRequestsModal(false)}
                 title="Đóng"
+                aria-label="Đóng"
               >
-                ✕
+                <X size={18} strokeWidth={1.85} />
               </button>
             </div>
 
@@ -8578,8 +8208,9 @@ function App() {
               {/* PHẦN 1: LỜI MỜI ĐÃ NHẬN */}
               <div className="tg-requests-section">
                 <div className="tg-requests-section-header">
-                  <span className="tg-requests-section-title">
-                    📥 Lời mời đã nhận
+                  <span className="tg-requests-section-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <Inbox size={15} strokeWidth={1.85} />
+                    <span>Lời mời đã nhận</span>
                   </span>
                   <span className={`tg-requests-count-badge ${friendRequests.length > 0 ? 'active' : ''}`}>
                     {friendRequests.length}
@@ -8622,20 +8253,15 @@ function App() {
                               className="tg-req-accept-btn"
                               onClick={() => handleAcceptFriendRequest(req.id)}
                             >
-                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                                <polyline points="20 6 9 17 4 12"></polyline>
-                              </svg>
-                              Đồng ý
+                              <Check size={15} strokeWidth={2.2} />
+                              <span>Đồng ý</span>
                             </button>
                             <button
                               className="tg-req-reject-btn"
                               onClick={() => handleRejectFriendRequest(req.id)}
                             >
-                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                                <line x1="18" y1="6" x2="6" y2="18"></line>
-                                <line x1="6" y1="6" x2="18" y2="18"></line>
-                              </svg>
-                              Từ chối
+                              <X size={15} strokeWidth={2.2} />
+                              <span>Từ chối</span>
                             </button>
                           </div>
                         </div>
@@ -8652,8 +8278,9 @@ function App() {
               {/* PHẦN 2: LỜI MỜI ĐÃ GỬI */}
               <div className="tg-requests-section" style={{ marginTop: 8 }}>
                 <div className="tg-requests-section-header">
-                  <span className="tg-requests-section-title">
-                    📤 Lời mời bạn đã gửi
+                  <span className="tg-requests-section-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <Send size={15} strokeWidth={1.85} />
+                    <span>Lời mời bạn đã gửi</span>
                   </span>
                   <span className={`tg-requests-count-badge ${sentFriendRequests.length > 0 ? 'active' : ''}`}>
                     {sentFriendRequests.length}
@@ -8697,11 +8324,8 @@ function App() {
                               className="tg-req-cancel-btn"
                               onClick={() => handleCancelFriendRequest(req.id)}
                             >
-                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                <polyline points="1 4 1 10 7 10"></polyline>
-                                <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
-                              </svg>
-                              Thu hồi lời mời
+                              <RotateCcw size={14} strokeWidth={2} />
+                              <span>Thu hồi lời mời</span>
                             </button>
                           </div>
                         </div>
@@ -8735,18 +8359,20 @@ function App() {
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div className="modal-title-wrap">
-                <div className="modal-icon">👥</div>
+                <div className="modal-icon">
+                  <Users size={18} strokeWidth={1.85} />
+                </div>
                 <div>
                   <h3>Danh bạ (Contacts)</h3>
-
                 </div>
               </div>
               <button
                 className="modal-close-button"
                 onClick={() => setShowContactsModal(false)}
                 title="Đóng"
+                aria-label="Đóng"
               >
-                ✕
+                <X size={18} strokeWidth={1.85} />
               </button>
             </div>
 
@@ -8855,18 +8481,20 @@ function App() {
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div className="modal-title-wrap">
-                <div className="modal-icon">➕</div>
+                <div className="modal-icon">
+                  <UserPlus size={18} strokeWidth={1.85} />
+                </div>
                 <div>
                   <h3>Thêm bạn bè</h3>
-
                 </div>
               </div>
               <button
                 className="modal-close-button"
                 onClick={handleCloseAddFriendModal}
                 title="Đóng"
+                aria-label="Đóng"
               >
-                ✕
+                <X size={18} strokeWidth={1.85} />
               </button>
             </div>
 
@@ -8941,18 +8569,20 @@ function App() {
           <div className="modal-card tg-profile-modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div className="modal-title-wrap">
-                <div className="modal-icon">👤</div>
+                <div className="modal-icon">
+                  <User size={18} strokeWidth={1.85} />
+                </div>
                 <div>
                   <h3>Thông tin tài khoản</h3>
-
                 </div>
               </div>
               <button
                 className="modal-close-button"
                 onClick={() => setShowProfileModal(false)}
                 title="Đóng"
+                aria-label="Đóng"
               >
-                ✕
+                <X size={18} strokeWidth={1.85} />
               </button>
             </div>
 
@@ -8986,19 +8616,13 @@ function App() {
 
                   {/* Nút overlay thay ảnh khi rê chuột gần */}
                   <div className="profile-avatar-hover-overlay">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
-                      <circle cx="12" cy="13" r="4"></circle>
-                    </svg>
+                    <Camera size={20} strokeWidth={1.9} />
                     <span>Thay ảnh</span>
                   </div>
 
                   {/* Badge camera nhỏ góc avatar */}
                   <div className="profile-avatar-camera-badge">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
-                      <circle cx="12" cy="13" r="4"></circle>
-                    </svg>
+                    <Camera size={12} strokeWidth={2} />
                   </div>
                 </div>
 
@@ -9135,20 +8759,20 @@ function App() {
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div className="modal-title-wrap">
-                <div className="modal-icon" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#f87171' }}>
-                  🔒
+                <div className="modal-icon danger">
+                  <Lock size={18} strokeWidth={1.85} />
                 </div>
                 <div>
                   <h3>Bảo mật tài khoản</h3>
-
                 </div>
               </div>
               <button
                 className="modal-close-button"
                 onClick={() => setShowSecurityModal(false)}
                 title="Đóng"
+                aria-label="Đóng"
               >
-                ✕
+                <X size={18} strokeWidth={1.85} />
               </button>
             </div>
 
@@ -9212,8 +8836,9 @@ function App() {
                 className="tg-settings-close-btn"
                 onClick={() => setShowSettingsModal(false)}
                 title="Đóng"
+                aria-label="Đóng"
               >
-                ✕
+                <X size={18} strokeWidth={1.85} />
               </button>
             </div>
 
@@ -9224,17 +8849,7 @@ function App() {
                 className={`tg-settings-nav-item ${settingsActiveTab === 'appearance' ? 'active' : ''}`}
                 onClick={() => setSettingsActiveTab('appearance')}
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="5" />
-                  <line x1="12" y1="1" x2="12" y2="3" />
-                  <line x1="12" y1="21" x2="12" y2="23" />
-                  <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
-                  <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
-                  <line x1="1" y1="12" x2="3" y2="12" />
-                  <line x1="21" y1="12" x2="23" y2="12" />
-                  <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
-                  <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
-                </svg>
+                <Sun size={15} strokeWidth={1.9} />
                 <span>Giao diện</span>
               </button>
 
@@ -9243,10 +8858,7 @@ function App() {
                 className={`tg-settings-nav-item ${settingsActiveTab === 'blocked' ? 'active' : ''}`}
                 onClick={() => setSettingsActiveTab('blocked')}
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10" />
-                  <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
-                </svg>
+                <Ban size={15} strokeWidth={1.9} />
                 <span>Ẩn / Chặn</span>
                 {(blockedUserIds.length + allHiddenChats.length) > 0 && (
                   <span className="tg-settings-badge-count">{blockedUserIds.length + allHiddenChats.length}</span>
@@ -9265,17 +8877,8 @@ function App() {
                       className={`tg-minimal-theme-btn ${themeMode === 'light' ? 'active' : ''}`}
                       onClick={() => handleThemeChange('light')}
                     >
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                        <circle cx="12" cy="12" r="5" />
-                        <line x1="12" y1="1" x2="12" y2="3" />
-                        <line x1="12" y1="21" x2="12" y2="23" />
-                        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
-                        <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
-                        <line x1="1" y1="12" x2="3" y2="12" />
-                        <line x1="21" y1="12" x2="23" y2="12" />
-                        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
-                        <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
-                      </svg>
+                      <span className="cc-theme-swatch" style={{ background: '#E5EBEF', borderColor: '#1976D2' }} />
+                      <Sun size={16} strokeWidth={1.85} />
                       <span>Sáng</span>
                     </button>
 
@@ -9284,9 +8887,8 @@ function App() {
                       className={`tg-minimal-theme-btn ${themeMode === 'dark' ? 'active' : ''}`}
                       onClick={() => handleThemeChange('dark')}
                     >
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-                      </svg>
+                      <span className="cc-theme-swatch" style={{ background: '#0E1621', borderColor: '#73A8E2' }} />
+                      <Moon size={16} strokeWidth={1.85} />
                       <span>Tối</span>
                     </button>
 
@@ -9295,11 +8897,8 @@ function App() {
                       className={`tg-minimal-theme-btn ${themeMode === 'system' ? 'active' : ''}`}
                       onClick={() => handleThemeChange('system')}
                     >
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                        <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
-                        <line x1="8" y1="21" x2="16" y2="21" />
-                        <line x1="12" y1="17" x2="12" y2="21" />
-                      </svg>
+                      <span className="cc-theme-swatch" style={{ background: 'linear-gradient(135deg, #0E1621 50%, #E5EBEF 50%)' }} />
+                      <Monitor size={16} strokeWidth={1.85} />
                       <span>Hệ thống</span>
                     </button>
                   </div>
@@ -9307,9 +8906,12 @@ function App() {
               ) : (
                 <div className="tg-blocked-tab-content">
                   {/* PHẦN 1: NGƯỜI DÙNG ĐÃ CHẶN */}
-                  <div className="tg-settings-section-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                    <span>🚫 Người dùng đã chặn</span>
-                    <span style={{ fontSize: '11px', color: '#828e9f' }}>{blockedUserIds.length} người</span>
+                  <div className="tg-settings-section-label">
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <Ban size={14} strokeWidth={1.9} />
+                      <span>Người dùng đã chặn</span>
+                    </span>
+                    <span>{blockedUserIds.length} người</span>
                   </div>
 
                   {blockedUserIds.length === 0 ? (
@@ -9356,9 +8958,12 @@ function App() {
                   )}
 
                   {/* PHẦN 2: ĐOẠN CHAT ĐÃ ẨN */}
-                  <div className="tg-settings-section-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', marginTop: '16px', borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '14px' }}>
-                    <span>👁️‍🗨️ Đoạn chat đã ẩn</span>
-                    <span style={{ fontSize: '11px', color: '#828e9f' }}>{allHiddenChats.length} đoạn chat</span>
+                  <div className="tg-settings-section-label" style={{ marginTop: 16, borderTop: '1px solid var(--cc-border-subtle)', paddingTop: 14 }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <EyeOff size={14} strokeWidth={1.9} />
+                      <span>Đoạn chat đã ẩn</span>
+                    </span>
+                    <span>{allHiddenChats.length} đoạn chat</span>
                   </div>
 
                   {allHiddenChats.length === 0 ? (
@@ -9500,21 +9105,19 @@ function App() {
             <div className="modal-header">
               <div className="modal-title-wrap">
                 <div className="modal-icon">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <polyline points="15 14 20 9 15 4"></polyline>
-                    <path d="M4 20v-7a4 4 0 0 1 4-4h12"></path>
-                  </svg>
+                  <Forward size={18} strokeWidth={1.85} />
                 </div>
                 <div>
                   <h3>Chia sẻ tin nhắn</h3>
-
                 </div>
               </div>
               <button
                 className="modal-close-button"
                 onClick={() => setSharingMessage(null)}
+                title="Đóng"
+                aria-label="Đóng"
               >
-                ✕
+                <X size={18} strokeWidth={1.85} />
               </button>
             </div>
 
@@ -9609,7 +9212,8 @@ function App() {
                   setTimeout(() => setForwardSuccessMessage(''), 2500)
                 }}
               >
-                📋 Sao chép nội dung
+                <Copy size={14} strokeWidth={1.9} />
+                <span>Sao chép nội dung</span>
               </button>
             </div>
           </div>

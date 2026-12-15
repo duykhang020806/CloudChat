@@ -69,6 +69,7 @@ export const chatClient = {
               user: {
                 id: user.id,
                 email: user.email,
+                profile: user,
                 user_metadata: {
                   username: user.username,
                   display_name: user.display_name,
@@ -102,6 +103,7 @@ export const chatClient = {
           user: {
             id: user.id,
             email: user.email,
+            profile: user,
             user_metadata: {
               username: user.username,
               display_name: user.display_name,
@@ -144,6 +146,7 @@ export const chatClient = {
           user: {
             id: user.id,
             email: user.email,
+            profile: user,
             user_metadata: { username: user.username, display_name: user.display_name },
             app_metadata: { provider: 'email' },
             provider: 'email',
@@ -218,6 +221,7 @@ export const chatClient = {
           user: {
             id: user.id,
             email: user.email,
+            profile: user,
             user_metadata: {
               username: user.username,
               display_name: user.display_name,
@@ -569,8 +573,8 @@ export const chatClient = {
               const orFilter = _filters.find((f) => f.op === 'or' || f.col === '$or')
 
               if (idEqFilter) {
-                const me = await authApi.getMe()
-                resultData = me.user ? [me.user] : []
+                const res = await authApi.getProfilesByIds([idEqFilter.val])
+                resultData = res.users || []
               } else if (idInFilter) {
                 const rawVal = idInFilter.val
                 const ids = Array.isArray(rawVal)

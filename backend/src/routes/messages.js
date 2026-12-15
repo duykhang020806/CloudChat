@@ -22,14 +22,17 @@ router.get('/', authenticateToken, async (req, res) => {
              u.username as sender_username, u.display_name as sender_name, u.avatar_url as sender_avatar
       FROM messages m
       JOIN users u ON m.sender_id = u.id
-      WHERE (m.sender_id = $1 AND m.receiver_id = $2)
-         OR (m.sender_id = $2 AND m.receiver_id = $1)
+      WHERE ((m.sender_id = $1 AND m.receiver_id = $2)
+         OR (m.sender_id = $2 AND m.receiver_id = $1))
+        AND m.group_id IS NULL
     `
     const params = [currentUserId, receiverId]
 
-    if (before) {
+    if (before && !Number.isNaN(Date.parse(String(before)))) {
       params.push(before)
       query += ` AND m.created_at < $${params.length}`
+    } else if (before) {
+      return res.status(400).json({ error: 'Thời điểm phân trang không hợp lệ' })
     }
 
     const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 200)
@@ -96,11 +99,11 @@ router.post('/', authenticateToken, async (req, res) => {
       }
     }
 
-    // Chuẩn hóa replyToId (chỉ nhận số nguyên hoặc UUID hợp lệ, bỏ qua id tạm temp_... hoặc NaN)
+    // Message IDs in the new schema are UUIDs; ignore temporary client IDs.
     let safeReplyToId = null
     if (replyToId !== undefined && replyToId !== null && replyToId !== '' && !String(replyToId).startsWith('temp_')) {
       const strReply = String(replyToId).trim()
-      if (/^\d+$/.test(strReply) || isValidUuid(strReply)) {
+      if (isValidUuid(strReply)) {
         safeReplyToId = replyToId
       }
     }

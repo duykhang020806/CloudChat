@@ -1,6 +1,7 @@
 import express from 'express'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
+import { randomBytes } from 'node:crypto'
 import { pool, broadcastNotification } from '../db.js'
 import { authenticateToken } from '../middleware/auth.js'
 
@@ -9,7 +10,7 @@ const router = express.Router()
 // Chống Brute-Force / Spam đăng nhập & đăng ký (tối đa 25 lần / 5 phút trên mỗi IP)
 const authAttemptTracker = new Map()
 const rateLimitAuth = (req, res, next) => {
-  const ip = req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown'
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown'
   const now = Date.now()
   const windowMs = 5 * 60 * 1000
   const record = authAttemptTracker.get(ip)
@@ -28,7 +29,7 @@ const rateLimitAuth = (req, res, next) => {
 const generateToken = (user) => {
   return jwt.sign(
     { id: user.id, username: user.username, email: user.email },
-    process.env.JWT_SECRET || 'cloudchat_super_secure_jwt_token_secret_key_2026',
+    process.env.JWT_SECRET,
     { algorithm: 'HS256', expiresIn: '30d' }
   )
 }
@@ -172,7 +173,7 @@ router.post('/login', rateLimitAuth, async (req, res) => {
 })
 
 // 2b. Đăng nhập / Đăng ký nhanh bằng Google OAuth
-router.post('/google', async (req, res) => {
+router.post('/google', rateLimitAuth, async (req, res) => {
   try {
     const { credential, access_token } = req.body
 
@@ -185,19 +186,22 @@ router.post('/google', async (req, res) => {
     let picture = null
 
     // 1. Xác thực ID Token (Google Identity Services)
-    const expectedClientId = process.env.GOOGLE_CLIENT_ID || '535880022872-nbm39vgt0kfoj920m3i48uh8mgh5hbrk.apps.googleusercontent.com'
+    const expectedClientId = process.env.GOOGLE_CLIENT_ID
     if (credential) {
       try {
         const googleRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${credential}`)
         if (googleRes.ok) {
           const gData = await googleRes.json()
           // Xác thực audience để chống giả mạo token từ ứng dụng khác
-          if (gData.aud === expectedClientId) {
+          if (gData.aud === expectedClientId &&
+              (!gData.azp || gData.azp === expectedClientId) &&
+              (gData.email_verified === true || gData.email_verified === 'true') &&
+              gData.email) {
             email = gData.email?.toLowerCase().trim()
             name = gData.name || gData.given_name || email.split('@')[0]
             picture = gData.picture || null
           } else {
-            console.warn(`[OAuth Warning] Mismatched Google Client ID: received ${gData.aud}`)
+            console.warn('[OAuth Warning] Google ID token claims rejected')
           }
         }
       } catch (e) {
@@ -208,14 +212,24 @@ router.post('/google', async (req, res) => {
     // 2. Fallback xác thực Access Token (Google OAuth 2.0 Popup)
     if (!email && access_token) {
       try {
-        const googleRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-          headers: { Authorization: `Bearer ${access_token}` },
-        })
-        if (googleRes.ok) {
-          const gData = await googleRes.json()
-          email = gData.email?.toLowerCase().trim()
-          name = gData.name || gData.given_name || email.split('@')[0]
-          picture = gData.picture || null
+        const tokenRes = await fetch(`https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(access_token)}`)
+        if (tokenRes.ok) {
+          const tokenData = await tokenRes.json()
+          const clientMatches = tokenData.azp === expectedClientId &&
+            (!tokenData.aud || tokenData.aud === expectedClientId)
+          if (clientMatches) {
+            const googleRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+              headers: { Authorization: `Bearer ${access_token}` },
+            })
+            if (googleRes.ok) {
+              const gData = await googleRes.json()
+              if ((gData.email_verified === true || gData.email_verified === 'true') && gData.email) {
+                email = gData.email.toLowerCase().trim()
+                name = gData.name || gData.given_name || email.split('@')[0]
+                picture = gData.picture || null
+              }
+            }
+          }
         }
       } catch (e) {
         console.warn('Google access_token validation error:', e)
@@ -243,7 +257,7 @@ router.post('/google', async (req, res) => {
 
       // Tạo password ngẫu nhiên được mã hóa cho tài khoản OAuth
       const salt = await bcrypt.genSalt(10)
-      const randomPassword = Math.random().toString(36).slice(-10) + Date.now()
+      const randomPassword = randomBytes(32).toString('base64url')
       const passwordHash = await bcrypt.hash(randomPassword, salt)
 
       const insertRes = await pool.query(

@@ -15,4 +15,8 @@ dist/
 .idea/
 scratch/
 backup_*/
+*.pdf
+docs/
+.gemini/
+.impeccable/
 

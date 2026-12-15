@@ -1,7 +1,6 @@
 import express from 'express'
 import http from 'http'
 import cors from 'cors'
-import path from 'path'
 import dotenv from 'dotenv'
 import os from 'os'
 
@@ -11,11 +10,28 @@ import { setupSocketServer } from './socket.js'
 import authRoutes from './routes/auth.js'
 import friendsRoutes from './routes/friends.js'
 import messagesRoutes from './routes/messages.js'
-import uploadRoutes from './routes/upload.js'
+import uploadRoutes, { downloadRoutes } from './routes/upload.js'
 
 dotenv.config()
 
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+  throw new Error('JWT_SECRET must be set to a new random value of at least 32 characters')
+}
+if (process.env.NODE_ENV === 'production' && !process.env.GOOGLE_CLIENT_ID) {
+  throw new Error('GOOGLE_CLIENT_ID is required in production')
+}
+
+const allowedOrigins = (process.env.CORS_ORIGIN || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean)
+if (process.env.NODE_ENV === 'production' && (!allowedOrigins.length || allowedOrigins.includes('*'))) {
+  throw new Error('CORS_ORIGIN must list explicit origins in production')
+}
+
 const app = express()
+// ALB appends the actual client IP as the rightmost X-Forwarded-For value.
+app.set('trust proxy', 1)
 const server = http.createServer(app)
 const PORT = process.env.PORT || 5000
 
@@ -30,8 +46,10 @@ app.use((req, res, next) => {
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Luôn phản hồi Origin của request để tương thích 100% với Cloudflare Worker, trình duyệt và mobile
-      callback(null, true)
+      if (!origin || allowedOrigins.includes(origin) || (process.env.NODE_ENV !== 'production' && allowedOrigins.includes('*'))) {
+        return callback(null, true)
+      }
+      callback(new Error('Origin not allowed'))
     },
     credentials: true,
   })
@@ -40,39 +58,25 @@ app.use(express.json({ limit: '25mb' }))
 app.use(express.urlencoded({ extended: true, limit: '25mb' }))
 
 // Phục vụ tệp tĩnh trong uploads kèm HTTP Security Headers chống XSS
-app.use(
-  '/uploads',
-  (req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff')
-    res.setHeader('Content-Security-Policy', "default-src 'none'; media-src 'self'; img-src 'self' data:;")
-    next()
-  },
-  express.static(path.join(process.cwd(), 'uploads'))
-)
+app.use('/uploads', downloadRoutes)
 
 // ===========================================================================
-// HEALTH CHECK ENDPOINT (DÀNH CHO AWS APPLICATION LOAD BALANCER)
+// Liveness is for ALB/ASG. A shared RDS outage must not cause every EC2 node
+// to be replaced at once. Readiness is for deployment and database checks.
 // ===========================================================================
-app.get('/health', async (req, res) => {
+app.get('/live', (req, res) => res.status(200).json({ status: 'UP' }))
+
+const checkReadiness = async (req, res) => {
   try {
-    // Kiểm tra kết nối tới Database Server
     await pool.query('SELECT 1')
-    res.status(200).json({
-      status: 'UP',
-      hostname: os.hostname(),
-      uptime: process.uptime(),
-      timestamp: new Date().toISOString(),
-      database: 'CONNECTED',
-    })
+    res.status(200).json({ status: 'UP', database: 'CONNECTED' })
   } catch (err) {
-    res.status(503).json({
-      status: 'DOWN',
-      hostname: os.hostname(),
-      database: 'DISCONNECTED',
-      error: err.message,
-    })
+    console.error('Readiness check failed:', err.message)
+    res.status(503).json({ status: 'DOWN', database: 'DISCONNECTED' })
   }
-})
+}
+app.get('/ready', checkReadiness)
+app.get('/health', checkReadiness)
 
 // Định tuyến API
 app.use('/api/auth', authRoutes)
@@ -91,43 +95,15 @@ app.get('/', (req, res) => {
 })
 
 // Khởi tạo WebSocket Realtime Server
-setupSocketServer(server, process.env.CORS_ORIGIN || '*')
+setupSocketServer(server, allowedOrigins)
 
 // Khởi chạy máy chủ
-server.listen(PORT, '0.0.0.0', async () => {
-  // Đặt lại trạng thái offline cho các user chưa kịp ngắt kết nối trước đó
-  // và bỏ tích xanh cho tài khoản thường (chỉ giữ cho bot hệ thống cloudchat)
-  try {
-    await pool.query('UPDATE users SET is_online = false WHERE is_online = true')
-    await pool.query("UPDATE users SET is_verified = false WHERE username != 'cloudchat'")
-
-    // Tạo bảng lưu trữ danh sách chặn người dùng nếu chưa tồn tại
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS user_blocks (
-        id SERIAL PRIMARY KEY,
-        blocker_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        blocked_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-        UNIQUE(blocker_id, blocked_id)
-      )
-    `)
-
-    // Tối ưu hoá tốc độ truy vấn CSDL bằng Indexes
-    await pool.query(`
-      CREATE INDEX IF NOT EXISTS idx_messages_sender_receiver_time ON messages (sender_id, receiver_id, created_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_messages_receiver_sender_time ON messages (receiver_id, sender_id, created_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_friendships_user_friend ON friendships (user_id, friend_id, status);
-      CREATE INDEX IF NOT EXISTS idx_friendships_friend_user ON friendships (friend_id, user_id, status);
-      CREATE INDEX IF NOT EXISTS idx_user_blocks_lookup ON user_blocks (blocker_id, blocked_id);
-    `)
-  } catch (e) {
-    console.warn('Reset offline status / init user_blocks error:', e.message)
-  }
-
+server.listen(PORT, '0.0.0.0', () => {
   console.log(`=======================================================`)
   console.log(` CloudChat Backend is running on port: ${PORT}`)
   console.log(` Machine Hostname: ${os.hostname()}`)
-  console.log(` Health Check: http://localhost:${PORT}/health`)
+  console.log(` Liveness: http://localhost:${PORT}/live`)
+  console.log(` Readiness: http://localhost:${PORT}/ready`)
   console.log(` Environment: ${process.env.NODE_ENV || 'development'}`)
   console.log(`=======================================================`)
 })

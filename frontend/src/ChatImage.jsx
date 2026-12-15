@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { Image as ImageIcon, ImageOff } from 'lucide-react'
 import { isImageDecoded, registerDecodedImage, preloadImage } from './chatMediaDb.js'
 
 export function ChatImage({ src, alt = 'Hình ảnh', className = 'tg-msg-image', style, onClick }) {
@@ -43,53 +44,53 @@ export function ChatImage({ src, alt = 'Hình ảnh', className = 'tg-msg-image'
 
   if (isError) {
     return (
-      <div className="tg-msg-image-wrap tg-msg-image-skeleton" style={{ borderStyle: 'solid', borderColor: 'rgba(239, 68, 68, 0.3)' }}>
-        <span className="tg-skeleton-icon">⚠️</span>
-        <span>Không thể tải hình ảnh</span>
-      </div>
-    )
+        <div className="tg-msg-image-wrap tg-msg-image-skeleton" style={{ borderStyle: 'solid', borderColor: 'rgba(239, 100, 97, 0.35)' }}>
+          <ImageOff size={22} strokeWidth={1.85} />
+          <span>Không thể tải hình ảnh</span>
+        </div>
+        )
   }
 
-  return (
-    <div className="tg-msg-image-wrap" style={{ position: 'relative', overflow: 'hidden', borderRadius: 14 }}>
-      {/* If not loaded yet on initial download, display lightweight skeleton */}
-      {!isLoaded && (
-        <div
-          className="tg-msg-image-skeleton"
-          style={{
-            position: 'absolute',
-            inset: 0,
-            zIndex: 1,
-            margin: 0,
-            minHeight: 140,
-            width: '100%',
-          }}
-        >
-          <span className="tg-skeleton-icon">🖼️</span>
-          <span>Đang tải...</span>
-        </div>
-      )}
+        return (
+        <div className="tg-msg-image-wrap" style={{ position: 'relative', overflow: 'hidden', borderRadius: 14 }}>
+          {/* If not loaded yet on initial download, display lightweight skeleton */}
+          {!isLoaded && (
+            <div
+              className="tg-msg-image-skeleton"
+              style={{
+                position: 'absolute',
+                inset: 0,
+                zIndex: 1,
+                margin: 0,
+                minHeight: 140,
+                width: '100%',
+              }}
+            >
+              <ImageIcon size={22} strokeWidth={1.85} />
+              <span>Đang tải...</span>
+            </div>
+          )}
 
-      <img
-        src={src}
-        alt={alt}
-        className={className}
-        decoding={isAlreadyLoaded ? 'sync' : 'async'}
-        style={{
-          ...style,
-          opacity: isLoaded ? 1 : 0,
-          transition: isAlreadyLoaded ? 'none' : 'opacity 0.15s ease-out',
-          display: 'block',
-        }}
-        onLoad={() => {
-          registerDecodedImage(src)
-          setIsLoaded(true)
-        }}
-        onError={() => setIsError(true)}
-        onClick={onClick}
-      />
-    </div>
-  )
+          <img
+            src={src}
+            alt={alt}
+            className={className}
+            decoding={isAlreadyLoaded ? 'sync' : 'async'}
+            style={{
+              ...style,
+              opacity: isLoaded ? 1 : 0,
+              transition: isAlreadyLoaded ? 'none' : 'opacity 0.15s ease-out',
+              display: 'block',
+            }}
+            onLoad={() => {
+              registerDecodedImage(src)
+              setIsLoaded(true)
+            }}
+            onError={() => setIsError(true)}
+            onClick={onClick}
+          />
+        </div>
+        )
 }
 
-export default ChatImage
+        export default ChatImage
