@@ -19,7 +19,7 @@ export const authenticateToken = (req, res, next) => {
     try {
       // Xác thực nghiêm ngặt: UUID trong JWT bắt buộc phải tồn tại trong CSDL
       const userCheck = await pool.query(
-        'SELECT id, username, email, display_name FROM users WHERE id = $1',
+        'SELECT id, username, email, display_name, avatar_url FROM users WHERE id = $1',
         [decoded.id]
       )
 

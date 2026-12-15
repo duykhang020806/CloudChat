@@ -69,70 +69,49 @@ router.post('/', authenticateToken, async (req, res) => {
       return res.status(400).json({ error: 'Không thể tự gửi tin nhắn cho chính mình' })
     }
 
-    const recCheck = await pool.query('SELECT id, username FROM users WHERE id = $1', [receiverId])
-    if (recCheck.rows.length === 0) {
-      return res.status(404).json({ error: 'Người nhận không tồn tại' })
-    }
-
-    const receiver = recCheck.rows[0]
-
-    // Kiểm tra chặn 2 chiều (Chặn không cho phép gửi tin nhắn)
-    const blockCheck = await pool.query(
-      `SELECT blocker_id FROM user_blocks 
-       WHERE (blocker_id = $1 AND blocked_id = $2) OR (blocker_id = $2 AND blocked_id = $1)`,
-      [currentUserId, receiverId]
-    )
-    if (blockCheck.rows.length > 0) {
-      return res.status(403).json({ error: 'Không thể gửi tin nhắn cho người dùng này do tài khoản đã bị chặn' })
-    }
-
-    // Nếu không phải gửi cho bot thông báo hệ thống, bắt buộc phải là bạn bè
-    if (receiver.username !== 'cloudchat') {
-      const friendCheck = await pool.query(
-        `SELECT status FROM friendships 
-         WHERE ((user_id = $1 AND friend_id = $2) OR (user_id = $2 AND friend_id = $1)) 
-           AND status = 'accepted'`,
-        [currentUserId, receiverId]
-      )
-      if (friendCheck.rows.length === 0) {
-        return res.status(403).json({ error: 'Để nhắn tin, bạn cần gửi lời mời kết bạn và được đối phương chấp nhận' })
-      }
-    }
-
-    // Message IDs in the new schema are UUIDs; ignore temporary client IDs.
+    // Validate the destination and insert in one database round trip.
     let safeReplyToId = null
-    if (replyToId !== undefined && replyToId !== null && replyToId !== '' && !String(replyToId).startsWith('temp_')) {
-      const strReply = String(replyToId).trim()
-      if (isValidUuid(strReply)) {
-        safeReplyToId = replyToId
-      }
+    if (typeof replyToId === 'string' && isValidUuid(replyToId)) {
+      safeReplyToId = replyToId.trim()
     }
 
-    // Chèn tin nhắn vào CSDL
-    const insertResult = await pool.query(
-      `INSERT INTO messages (sender_id, receiver_id, group_id, content, reply_to_id)
-       VALUES ($1, $2, NULL, $3, $4)
-       RETURNING *`,
+    const result = await pool.query(
+      `WITH target AS (
+         SELECT id, username FROM users WHERE id = $2
+       ), checks AS (
+         SELECT EXISTS (SELECT 1 FROM target) AS target_exists,
+                EXISTS (
+                  SELECT 1 FROM user_blocks
+                  WHERE (blocker_id = $1 AND blocked_id = $2)
+                     OR (blocker_id = $2 AND blocked_id = $1)
+                ) AS blocked,
+                (EXISTS (SELECT 1 FROM target WHERE username = 'cloudchat') OR EXISTS (
+                  SELECT 1 FROM friendships
+                  WHERE ((user_id = $1 AND friend_id = $2) OR (user_id = $2 AND friend_id = $1))
+                    AND status = 'accepted'
+                )) AS can_message
+       ), inserted AS (
+         INSERT INTO messages (sender_id, receiver_id, group_id, content, reply_to_id)
+         SELECT $1::uuid, $2::uuid, NULL::uuid, $3::text, $4::uuid FROM checks
+         WHERE target_exists AND NOT blocked AND can_message
+         RETURNING *
+       )
+       SELECT checks.target_exists, checks.blocked, checks.can_message, inserted.*
+       FROM checks LEFT JOIN inserted ON true`,
       [currentUserId, receiverId, content.trim(), safeReplyToId]
     )
-
-    const rawMsg = insertResult.rows[0]
-
-    // Lấy kèm thông tin người gửi
-    const userQuery = await pool.query(
-      'SELECT username, display_name, avatar_url FROM users WHERE id = $1',
-      [currentUserId]
-    )
-    const sender = userQuery.rows[0]
+    const { target_exists, blocked, can_message, ...rawMsg } = result.rows[0]
+    if (!target_exists) return res.status(404).json({ error: 'Người nhận không tồn tại' })
+    if (blocked) return res.status(403).json({ error: 'Không thể gửi tin nhắn do tài khoản đã bị chặn' })
+    if (!can_message) return res.status(403).json({ error: 'Cần kết bạn trước khi gửi tin nhắn' })
 
     const fullMessage = {
       ...rawMsg,
-      sender_username: sender?.username,
-      sender_name: sender?.display_name,
-      sender_avatar: sender?.avatar_url,
+      sender_username: req.user.username,
+      sender_name: req.user.display_name,
+      sender_avatar: req.user.avatar_url,
     }
 
-    // Phát tín hiệu thông báo tin nhắn mới cho tất cả các máy chủ Backend khác qua Postgres NOTIFY
     broadcastNotification('new_message', fullMessage)
 
     // Cập nhật người gửi đang online và thời gian hoạt động mới nhất
