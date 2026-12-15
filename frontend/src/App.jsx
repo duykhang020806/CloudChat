@@ -5001,6 +5001,7 @@ function App() {
       supabase.removeChannel(messageChannel)
       supabase.removeChannel(friendshipChannel)
       supabase.removeChannel(userStatusChannel)
+      realtimeMessagesRef.current.clear()
     }
   }, [currentUser?.id])
 

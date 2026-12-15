@@ -1,25 +1,10 @@
-# ☁️ CloudChat - Distributed Real-Time Messaging Platform
+# CloudChat
 
-> **Ứng dụng nhắn tin thời gian thực phân tán trên nền tảng web** với giao diện **Modern Messenger** (hỗ trợ cả giao diện **Tối / Sáng**, song ngữ **Tiếng Việt / Tiếng Anh**), chạy trên **Cloudflare Workers + Assets** ở tầng Edge và cụm **Node.js + Socket.IO + Amazon RDS PostgreSQL + Amazon S3** trên **AWS**.
->
-> 🌐 **Live App:** [https://chat.mahira.top](https://chat.mahira.top)  
-> 🔗 **Cloudflare Workers:** `https://cloudchat.pk-duykhang.workers.dev`  
-> 📦 **Repository:** [https://github.com/duykhang020806/CloudChat](https://github.com/duykhang020806/CloudChat)
+Ứng dụng nhắn tin thời gian thực phân tán trên nền tảng web với giao diện **Modern Messenger** (hỗ trợ chế độ **Tối / Sáng**, song ngữ **Tiếng Việt / Tiếng Anh**), chạy trên **Cloudflare Workers + Assets** ở tầng Edge và cụm **Node.js + Socket.IO + Amazon RDS PostgreSQL + Amazon S3** trên **AWS**.
 
 ---
 
-## 📑 Mục lục
-1. [Kiến trúc hệ thống](#1-kiến-trúc-hệ-thống)
-2. [Cấu trúc mã nguồn](#2-cấu-trúc-mã-nguồn)
-3. [Tính năng chính](#3-tính-năng-chính)
-4. [Bảo mật & Chống chịu lỗi](#4-bảo-mật--chống-chịu-lỗi)
-5. [Hướng dẫn cài đặt & Chạy cục bộ](#5-hướng-dẫn-cài-đặt--chạy-cục-bộ)
-6. [Triển khai (Deploy)](#6-triển-khai-deploy)
-7. [Tài liệu thiết kế & Sản phẩm](#7-tài-liệu-thiết-kế--sản-phẩm)
-
----
-
-## 1. Kiến trúc hệ thống
+## Kiến trúc hệ thống
 
 ```mermaid
 flowchart TD
@@ -33,34 +18,36 @@ flowchart TD
     BE2 -->|"IAM Role (Private Bucket)"| S3
 ```
 
-### Thành phần công nghệ chính
-- **Frontend (`frontend/`):** React 19, Vite 8, `@cloudflare/vite-plugin`, Socket.IO Client, Lucide Icons, `qrcode`, `jsqr`, `Be Vietnam Pro` typography, IndexedDB media cache (`chatMediaDb.js`).
-- **Edge Layer (`frontend/worker.js` & `frontend/wrangler.jsonc`):** Cloudflare Worker vừa phục vụ static assets SPA (`dist/client`) vừa làm reverse proxy bảo vệ origin HTTPS (`origin-chat.mahira.top`), giữ nguyên nâng cấp WebSocket và chèn header xác thực `X-CloudChat-Origin-Auth`.
-- **Backend (`backend/`):** Node.js (ESM), Express 4, Socket.IO 4, PostgreSQL (`pg`), BCrypt (`bcryptjs`), JWT (`jsonwebtoken`), Multer + `@aws-sdk/client-s3`.
-- **Đồng bộ phân tán:** Sử dụng trực tiếp **PostgreSQL `LISTEN / NOTIFY`** (`new_message`, `message_revoked`, `friend_request`, `friend_accepted`, `friend_removed`, `user_blocked`, `user_unblocked`, `user_status`) để đồng bộ tin nhắn, lời mời kết bạn và trạng thái trực tuyến giữa nhiều node backend.
+- **Frontend (`frontend/`):** React 19, Vite 8, `@cloudflare/vite-plugin`, Socket.IO Client, Lucide Icons, `qrcode`, `jsqr`, `Be Vietnam Pro`, IndexedDB media cache (`chatMediaDb.js`).
+- **Edge Proxy (`frontend/worker.js` & `frontend/wrangler.jsonc`):** Phục vụ SPA qua `env.ASSETS` và định tuyến `/api`, `/socket.io`, `/uploads`, `/health` tới origin qua header `X-CloudChat-Origin-Auth`.
+- **Backend (`backend/`):** Node.js, Express, Socket.IO, `pg`, BCrypt, JWT `HS256`, Multer và `@aws-sdk/client-s3`.
+- **Đồng bộ đa nút:** **PostgreSQL `LISTEN / NOTIFY`** đồng bộ tin nhắn, lời mời kết bạn, trạng thái chặn và hiện diện online theo thời gian thực giữa các instance backend.
 
 ---
 
-## 2. Cấu trúc mã nguồn
+## Cấu trúc mã nguồn
 
 ```text
 CloudChat/
+├── .github/
+│   └── workflows/
+│       └── ci-publish.yml        # CI kiểm tra lint/build/test & push image lên GHCR
 ├── frontend/
 │   ├── public/
 │   │   ├── _headers              # HTTP security headers cho Cloudflare Assets
 │   │   └── favicon.svg           # Biểu tượng ứng dụng
 │   ├── src/
-│   │   ├── App.jsx               # Toàn bộ luồng Auth, Messenger 3 vùng, Friend/Settings/QR
-│   │   ├── App.css               # Bố cục Modern Messenger, Auth, responsive Tablet/Mobile
-│   │   ├── index.css             # Design tokens Dark (Slate Dark) & Light (Classic Daylight)
+│   │   ├── App.jsx               # Luồng Auth, giao diện 3 vùng, Bạn bè, QR & Cài đặt
+│   │   ├── App.css               # Bố cục Modern Messenger & responsive Tablet/Mobile
+│   │   ├── index.css             # Design tokens Slate Dark & Classic Daylight
 │   │   ├── main.jsx              # Điểm khởi chạy React
 │   │   ├── api.js                # HTTP client & cấu hình Socket.IO reconnect
 │   │   ├── chatClient.js         # Lớp trừu tượng Auth & Realtime channel
 │   │   ├── chatMediaDb.js        # Bộ nhớ đệm hình ảnh với IndexedDB
-│   │   ├── messageHistory.js     # Hợp nhất & khử trùng lịch sử tin nhắn với realtime events
-│   │   ├── appleEmoji.jsx        # Hiển thị bộ biểu tượng cảm xúc đồng nhất
+│   │   ├── messageHistory.js     # Hợp nhất lịch sử tin nhắn & realtime events
+│   │   ├── appleEmoji.jsx        # Hiển thị biểu tượng cảm xúc đồng nhất
 │   │   ├── ChatImage.jsx         # Thành phần tải/giải mã ảnh tối ưu
-│   │   └── ErrorBoundary.jsx     # Bắt lỗi giao diện khu vực chat
+│   │   └── ErrorBoundary.jsx     # Bắt lỗi khu vực chat
 │   ├── tests/
 │   │   └── messageHistory.test.js # Unit test hợp nhất lịch sử & sự kiện realtime
 │   ├── index.html                # HTML gốc nạp font Be Vietnam Pro & Google GSI
@@ -70,128 +57,86 @@ CloudChat/
 │   └── package.json
 ├── backend/
 │   ├── src/
-│   │   ├── server.js             # Express HTTP server, CORS, security headers, /live, /ready, /health
+│   │   ├── server.js             # Express server, CORS, security headers, /live, /ready, /health
 │   │   ├── socket.js             # Socket.IO server & PostgreSQL LISTEN/NOTIFY bridge
-│   │   ├── db.js                 # PostgreSQL connection pool (hỗ trợ TLS CA) & helper NOTIFY
+│   │   ├── db.js                 # PostgreSQL connection pool (TLS CA) & helper NOTIFY
 │   │   ├── middleware/
 │   │   │   └── auth.js           # Xác thực Bearer JWT
 │   │   └── routes/
-│   │       ├── auth.js           # Đăng ký, đăng nhập, Google OAuth, hồ sơ, mật khẩu, heartbeat
-│   │       ├── friends.js        # Tìm kiếm, gửi/nhận/chấp nhận/từ chối lời mời, chặn/bỏ chặn
-│   │       ├── messages.js       # Gửi/tải/thu hồi/xóa tin nhắn, đánh dấu đã đọc
-│   │       └── upload.js         # Tải lên/phân phát media qua Amazon S3 (giới hạn 25 MB)
+│   │       ├── auth.js           # Đăng ký, đăng nhập, Google OAuth, hồ sơ, heartbeat
+│   │       ├── friends.js        # Tìm kiếm, gửi/chấp nhận/từ chối lời mời, chặn/bỏ chặn
+│   │       ├── messages.js       # Gửi/tải/thu hồi/xóa tin nhắn, trạng thái đã đọc
+│   │       └── upload.js         # Upload & phân phát media qua Private Amazon S3 (<= 25 MB)
 │   ├── migrations/
-│   │   └── 001_initial.sql       # Schema PostgreSQL chuẩn (users, friendships, user_blocks, messages...)
+│   │   └── 001_initial.sql       # Schema PostgreSQL chuẩn
 │   ├── scripts/
-│   │   ├── migrate.js            # Script chạy migration an toàn theo schema_migrations
-│   │   └── staging-e2e.mjs       # Kiểm thử luồng API & Realtime E2E trên môi trường staging
-│   ├── deploy/
-│   │   ├── build-staging-user-data.js
-│   │   ├── install-staging.sh
-│   │   └── staging-user-data.sh
-│   ├── .env.example              # Mẫu biến môi trường cho backend
+│   │   ├── migrate.js            # Chạy migration có theo dõi schema_migrations
+│   │   └── staging-e2e.mjs       # Kiểm thử luồng API & Realtime E2E
+│   ├── deploy/                   # Script khởi tạo EC2 staging với Secrets Manager
+│   ├── Dockerfile                # Container image production cho backend
+│   ├── .dockerignore
+│   ├── .env.example
 │   └── package.json
-├── PRODUCT.md                    # Định nghĩa sản phẩm & ràng buộc nghiệp vụ
-├── DESIGN.md                     # Hệ thống thiết kế UI/UX (tokens, bố cục, components)
 └── README.md
 ```
 
 ---
 
-## 3. Tính năng chính
+## Tính năng chính
 
-### 🔐 Xác thực & Hồ sơ cá nhân
-- Đăng ký / Đăng nhập bằng Email & mật khẩu (BCrypt + JWT `HS256` thời hạn 30 ngày).
-- Đăng nhập một chạm với **Google OAuth** (Google Identity Services).
-- Cơ chế chống bot tích hợp (honeypot + thử thách toán học khi đăng nhập thất bại nhiều lần).
-- Chỉnh sửa hồ sơ: ảnh đại diện (cắt ảnh hoặc chọn mẫu), tên hiển thị, bio, ngày sinh, giới tính và đổi mật khẩu.
-
-### 💬 Nhắn tin 1-1 thời gian thực
-- Giao diện **3 vùng** (thanh điều hướng thư mục trái, danh sách hội thoại `336px`, khung chat với timestamp & tick đọc tích hợp gọn trong bong bóng tin nhắn), tự co giãn mượt cho Tablet (`<= 1024px`) và Mobile (`<= 767px`).
-- Hỗ trợ đầy đủ: **Trả lời (Reply)**, **Chuyển tiếp (Forward)**, **Thu hồi hai phía (Revoke)**, **Xóa phía tôi (Delete for me)**, **Tìm kiếm trong đoạn chat** và **Tùy chỉnh hình nền / màu sắc riêng từng cuộc trò chuyện**.
-- **Tin nhắn thoại (Voice Note):** Ghi âm trực tiếp kèm waveform động, tạm dừng / ghi tiếp / hủy / gửi nhanh.
-- **Ảnh & Tệp đính kèm:** Tải lên qua Amazon S3, cache ảnh cục bộ bằng IndexedDB, xem phóng to và tải xuống an toàn.
-- **Tài khoản hệ thống `@cloudchat`:** Kênh thông báo chính thức tích hợp sẵn.
-
-### 👥 Kết bạn & Quyền riêng tư
-- **Nhắn tin chỉ dành cho bạn bè** (trừ tài khoản hệ thống `@cloudchat`).
-- Tìm kiếm theo tên người dùng / tên hiển thị, tạo **Thẻ mã QR kết bạn** (tải ảnh QR) và **Quét mã QR** trực tiếp qua camera hoặc ảnh tải lên.
-- **Tab/Nút `Lời mời` tự động ẩn hiện realtime:** Chỉ xuất hiện ngay lập tức khi có lời mời kết bạn mới đến (không cần tải lại trang) và tự ẩn khi đã xử lý xong, phân tách rõ mục `Đã nhận` / `Đã gửi`.
-- **Chặn 2 chiều an toàn:** Khi chặn, quan hệ bạn bè bị hủy trên cơ sở dữ liệu; khi bỏ chặn trong **Cài đặt → Đoạn chat đã ẩn & Đã chặn**, hai bên phải kết bạn lại mới tiếp tục nhắn tin được.
+- **Xác thực & Hồ sơ:** Đăng nhập/đăng ký Email + mật khẩu (BCrypt + JWT 30 ngày), Google OAuth, chống bot (honeypot + thử thách toán), chỉnh sửa avatar/bio/ngày sinh/giới tính và đổi mật khẩu.
+- **Nhắn tin 1-1 Realtime:** Bố cục 3 vùng gọn gàng, trả lời, chuyển tiếp, thu hồi 2 phía, xóa phía tôi, ghi âm thoại, gửi ảnh/tệp đính kèm, tìm kiếm trong đoạn chat, emoji Apple và tùy chỉnh nền hội thoại.
+- **Bạn bè & Quyền riêng tư:** Tìm kiếm người dùng, tạo/quét mã QR kết bạn, tab **Lời mời** tự động ẩn hiện realtime không cần F5, chặn 2 chiều an toàn (tự hủy kết bạn) và quản lý **Đã chặn / Đoạn chat đã ẩn** trong Cài đặt.
+- **Trạng thái trực tuyến:** Heartbeat 25s, tự ngoại tuyến sau 70s, grace period 15s khi ngắt socket và tự đồng bộ lại khi kết nối lại.
 
 ---
 
-## 4. Bảo mật & Chống chịu lỗi
+## Bảo mật & Chống chịu lỗi
 
-- **Đóng gói ranh giới origin:** Cloudflare Worker chỉ định tuyến và xác thực về origin qua token bí mật (`ORIGIN_AUTH_TOKEN`), không để lộ thông tin kết nối nội bộ ra trình duyệt.
-- **HTTP Security Headers:** Cấu hình tại [frontend/public/_headers](frontend/public/_headers) (`X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`) và middleware tại [backend/src/server.js](backend/src/server.js).
-- **Bảo vệ tải tệp (`backend/src/routes/upload.js`):** Giới hạn `25 MB`, kiểm tra danh sách MIME được phép, chặn các đuôi thực thi/script (`.html`, `.svg`, `.js`, `.php`, `.exe`, ...), sử dụng IAM Instance Profile để truy cập bucket S3 riêng tư.
-- **Cơ sở dữ liệu & Kết nối TLS:** Pool PostgreSQL giới hạn kết nối mỗi node (`DB_POOL_MAX`), hỗ trợ chứng chỉ CA (`PG_CA_CERT_PATH`), tách biệt `/live` (ALB/ASG) khỏi `/ready` (DB readiness) để tránh khởi động lại hàng loạt khi DB bảo trì ngắn.
-- **Trạng thái Online chính xác:** Client gửi heartbeat mỗi 25s, backend đánh dấu offline sau 70s không hoạt động (kèm grace period 15s khi socket ngắt để tránh nhấp nháy trạng thái khi F5) và Socket.IO tự động reconnect kèm đồng bộ dự phòng mỗi 15s.
+- **Ranh giới Edge Proxy:** Cloudflare Worker ẩn hoàn toàn origin nội bộ và gắn secret `X-CloudChat-Origin-Auth` trước khi chuyển tiếp yêu cầu.
+- **HTTP Security Headers:** Cấu hình tại [frontend/public/_headers](frontend/public/_headers) (`X-Frame-Options`, `Content-Security-Policy`, `Strict-Transport-Security`, `Referrer-Policy`, `Permissions-Policy`) và middleware tại [backend/src/server.js](backend/src/server.js).
+- **An toàn tệp & Lưu trữ S3:** Chặn phần mở rộng thực thi (`.html`, `.svg`, `.js`, `.php`, `.exe`, ...), giới hạn `25 MB`, dùng IAM Instance Profile truy cập bucket S3 riêng tư.
+- **Sẵn sàng cao (HA):** Tách `/live` (cho ALB/ASG) khỏi `/ready` (kiểm tra PostgreSQL), giới hạn pool kết nối mỗi node (`DB_POOL_MAX`) và hỗ trợ xác thực TLS CA (`PG_CA_CERT_PATH`).
 
 ---
 
-## 5. Hướng dẫn cài đặt & Chạy cục bộ
+## Cài đặt & Chạy cục bộ
 
-### Yêu cầu
-- Node.js `>= 20`
-- PostgreSQL `>= 14`
-
-### Bước 1: Cấu hình & Chạy Backend
+### Backend
 ```bash
 cd backend
 npm install
 cp .env.example .env
-```
-Cập nhật các biến trong `backend/.env` (`DATABASE_URL`, `JWT_SECRET` tối thiểu 32 ký tự, `CORS_ORIGIN`, `GOOGLE_CLIENT_ID`, `PUBLIC_BASE_URL`, `S3_UPLOAD_BUCKET`; có thể bỏ qua phần TLS/S3 tùy cấu hình local development). Sau đó chạy migration và khởi động server:
-
-```bash
+# Điền DATABASE_URL, JWT_SECRET (>= 32 ký tự), CORS_ORIGIN, GOOGLE_CLIENT_ID, PUBLIC_BASE_URL, S3_UPLOAD_BUCKET
 npm run migrate
 npm run dev
 ```
-Backend mặc định chạy tại `http://localhost:5000` (`/live`, `/ready`, `/health`).
+Máy chủ mặc định chạy tại `http://localhost:5000` (`/live`, `/ready`, `/health`).
 
-### Bước 2: Cấu hình & Chạy Frontend
+### Frontend
 ```bash
 cd frontend
 npm install
-```
-Tạo `frontend/.env` với URL API & Google Client ID tương ứng (ví dụ `VITE_API_URL=http://localhost:5000`, `VITE_GOOGLE_CLIENT_ID=...`), rồi chạy dev server:
-
-```bash
+# Tạo frontend/.env với VITE_API_URL=http://localhost:5000 và VITE_GOOGLE_CLIENT_ID
 npm run dev
 ```
 
-Kiểm tra lint & build production:
+Kiểm tra lint, unit test và build production:
 ```bash
+cd frontend
 npm run lint
+node --test tests/messageHistory.test.js
 npm run build
 ```
 
 ---
 
-## 6. Triển khai (Deploy)
+## Triển khai & Container Package
 
-### Frontend (Cloudflare Workers)
-```bash
-cd frontend
-npm run deploy
-```
-Lệnh sẽ chạy `vite build` tạo bundle client + worker và xuất bản lên Cloudflare Workers (`wrangler.jsonc` — domain `chat.mahira.top`). Cần cấu hình secret `ORIGIN_AUTH_TOKEN` trên Cloudflare Worker trước khi phục vụ traffic thực tế.
-
-### Backend (AWS EC2 + RDS)
-- Thư mục `backend/deploy/` chứa script cài đặt (`install-staging.sh`, `build-staging-user-data.js`) lấy cấu hình động từ **AWS Secrets Manager** (`cloudchat/app/database`, `cloudchat/app/config`) khi khởi tạo node EC2.
-- Chạy `npm run migrate` một lần trên môi trường database mới trước khi nhận traffic.
-
----
-
-## 7. Tài liệu thiết kế & Sản phẩm
-
-- **[PRODUCT.md](PRODUCT.md):** Nguồn chân lý về người dùng mục tiêu, luồng nghiệp vụ và các ràng buộc bảo mật/sản phẩm.
-- **[DESIGN.md](DESIGN.md):** Đặc tả hệ thống thiết kế Modern Messenger + `Be Vietnam Pro` (tokens Dark/Light, typography, khoảng cách và quy chuẩn component).
-
----
-
-## 👨‍💻 Tác giả & Giấy phép
-- **Nhà phát triển:** [duykhang020806](https://github.com/duykhang020806)
-- **Giấy phép:** MIT License
+- **Container Package (GitHub Packages / GHCR):** Workflow `.github/workflows/ci-publish.yml` tự động chạy lint, build, test và xuất bản image `ghcr.io/duykhang020806/cloudchat-backend:latest` mỗi khi push lên `main`:
+  ```bash
+  docker pull ghcr.io/duykhang020806/cloudchat-backend:latest
+  docker run -p 5000:5000 --env-file backend/.env ghcr.io/duykhang020806/cloudchat-backend:latest
+  ```
+- **Frontend (Cloudflare Workers):** Chạy `npm run deploy` trong `frontend/` (`vite build && wrangler deploy`) với secret `ORIGIN_AUTH_TOKEN` đã cấu hình trên Worker.
+- **Backend (AWS EC2 + RDS):** Script trong `backend/deploy/` tự động lấy cấu hình từ AWS Secrets Manager (`cloudchat/app/database`, `cloudchat/app/config`).
