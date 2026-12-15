@@ -302,7 +302,6 @@ export const initSocket = (token) => {
   socketInstance = io(API_BASE_URL, {
     auth: { token: authToken },
     transports: ['websocket', 'polling'],
-    tryAllTransports: true,
     reconnection: true,
     reconnectionAttempts: Infinity,
     reconnectionDelay: 1000,
