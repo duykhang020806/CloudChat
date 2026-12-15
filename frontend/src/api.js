@@ -1,7 +1,7 @@
 import { io } from 'socket.io-client'
 
 // Địa chỉ Application Load Balancer trên AWS (Tự động tránh lỗi Mixed Content trên HTTPS)
-const rawApiUrl = import.meta.env.VITE_API_URL || ''
+const rawApiUrl = import.meta.env?.VITE_API_URL || ''
 export const API_BASE_URL =
   typeof window !== 'undefined' && window.location.protocol === 'https:' && (rawApiUrl.startsWith('http://') || !rawApiUrl)
     ? '' // Chạy qua Cloudflare Worker Reverse Proxy trên cùng domain HTTPS để tránh bị trình duyệt chặn
@@ -281,6 +281,23 @@ export const uploadApi = {
 // ============================================================================
 let socketInstance = null
 let socketToken = ''
+const socketInstanceListeners = new Set()
+
+const notifySocketInstanceChange = (nextSocket) => {
+  socketInstanceListeners.forEach((listener) => {
+    try {
+      listener(nextSocket)
+    } catch (err) {
+      console.warn('[Socket] Instance listener error:', err?.message)
+    }
+  })
+}
+
+export const onSocketInstanceChange = (listener) => {
+  if (typeof listener !== 'function') return () => {}
+  socketInstanceListeners.add(listener)
+  return () => socketInstanceListeners.delete(listener)
+}
 
 export const initSocket = (token) => {
   const authToken = token || getToken()
@@ -306,12 +323,37 @@ export const initSocket = (token) => {
     reconnectionAttempts: Infinity,
     reconnectionDelay: 1000,
     reconnectionDelayMax: 5000,
+    timeout: 15000,
   })
+
+  if (import.meta.env?.DEV) {
+    socketInstance.on('connect', () => {
+      const transport = socketInstance?.io?.engine?.transport?.name || 'unknown'
+      console.debug('[CloudChat RT Socket] connected', {
+        sid: String(socketInstance?.id || '').slice(0, 8),
+        transport,
+        t: Math.round(performance.now()),
+      })
+    })
+    socketInstance.on('disconnect', (reason) => {
+      console.debug('[CloudChat RT Socket] disconnected', {
+        reason,
+        t: Math.round(performance.now()),
+      })
+    })
+    socketInstance.io?.on('reconnect_attempt', (attempt) => {
+      console.debug('[CloudChat RT Socket] reconnect_attempt', {
+        attempt,
+        t: Math.round(performance.now()),
+      })
+    })
+  }
 
   socketInstance.on('connect_error', (err) => {
     console.warn('[Socket] Connection error:', err.message)
   })
 
+  notifySocketInstanceChange(socketInstance)
   return socketInstance
 }
 
@@ -322,6 +364,7 @@ export const disconnectSocket = () => {
     socketInstance.disconnect()
     socketInstance = null
     socketToken = ''
+    notifySocketInstanceChange(null)
   }
 }
 

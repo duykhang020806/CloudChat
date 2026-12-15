@@ -59,8 +59,16 @@ import {
 } from 'lucide-react'
 import './App.css'
 import { chatClient as supabase } from './chatClient'
-import { authApi, friendsApi, messagesApi, getSocket } from './api.js'
-import { mergeHistoryWithEvents } from './messageHistory.js'
+import { authApi, friendsApi, messagesApi, getSocket, initSocket, onSocketInstanceChange } from './api.js'
+import {
+  normalizeId,
+  isSameId,
+  resolveConversationChatId,
+  isMessageForConversation,
+  applyRealtimeMessage,
+  mergeBackgroundOptimisticMessages,
+  mergeHistoryWithEvents,
+} from './messageHistory.js'
 import { getAppleEmojiUrl, renderWithAppleEmoji } from './appleEmoji.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import {
@@ -1792,11 +1800,17 @@ function App() {
     } catch { }
     return []
   })
+  const currentUserRef = useRef(currentUser)
+  currentUserRef.current = currentUser
   const [activeChat, setActiveChat] = useState(null)
   const activeChatRef = useRef(activeChat)
+  activeChatRef.current = activeChat
   useEffect(() => {
     activeChatRef.current = activeChat
   }, [activeChat])
+  useEffect(() => {
+    currentUserRef.current = currentUser
+  }, [currentUser])
 
   const [messages, setMessages] = useState([])
 
@@ -1815,6 +1829,10 @@ function App() {
   const isJustSwitchedChatRef = useRef(false)
   const userSentMessageRef = useRef(false)
   const realtimeMessagesRef = useRef(new Map())
+  const loadMessagesSeqRef = useRef(0)
+  const wasNearBottomRef = useRef(true)
+  const pendingRtTelemetryRef = useRef(new Map())
+  const countedUnreadIdsRef = useRef(new Set())
 
   // Auto-hide scrollbars after 3 seconds of inactivity (show only when scrolling/mouse wheel)
   useEffect(() => {
@@ -2500,6 +2518,11 @@ function App() {
       try {
         deleteMessagesFromDb(targetId)
         localStorage.removeItem(`cloudchat_cached_msgs_${targetId}`)
+        for (const [evId, ev] of realtimeMessagesRef.current.entries()) {
+          if (isSameId(ev?.chatId, targetId)) {
+            realtimeMessagesRef.current.delete(evId)
+          }
+        }
       } catch { }
 
       if (targetId === CLOUDCHAT_BOT_ID) {
@@ -4127,12 +4150,14 @@ function App() {
       })
 
       setFriends((previous) => {
-        const prior = new Map(previous.map((friend) => [String(friend.id), friend]))
+        const prior = new Map(previous.map((friend) => [normalizeId(friend.id), friend]))
         return nextFriends.map((friend) => {
-          const local = prior.get(String(friend.id))
-          return local?.last_message_time && (!friend.last_message_time || new Date(local.last_message_time) > new Date(friend.last_message_time))
+          const local = prior.get(normalizeId(friend.id))
+          const preserved = local?.last_message_time && (!friend.last_message_time || new Date(local.last_message_time) > new Date(friend.last_message_time))
             ? { ...friend, last_message: local.last_message, last_message_time: local.last_message_time, last_message_sender_id: local.last_message_sender_id }
             : friend
+          const isOpen = isSameId(activeChatRef.current?.id, friend.id)
+          return { ...preserved, unread_count: isOpen ? 0 : (local?.unread_count || 0) }
         })
       })
 
@@ -4168,7 +4193,9 @@ function App() {
   }
 
   const loadMessages = async (chatId, silent = false) => {
-    if (!chatId || !currentUser?.id) return
+    const activeUid = currentUserRef.current?.id || currentUser?.id
+    if (!chatId || !activeUid) return
+    const requestSeq = ++loadMessagesSeqRef.current
     const eventsAtStart = new Set(realtimeMessagesRef.current.keys())
     let networkApplied = false
 
@@ -4180,7 +4207,7 @@ function App() {
     }
 
     // 2. High-speed Multi-Chat Cache (RAM + IndexedDB)
-    const clearKey = `cloudchat_cleared_at_${currentUser?.id}_${chatId}`
+    const clearKey = `cloudchat_cleared_at_${activeUid}_${chatId}`
     const clearedAtStr = localStorage.getItem(clearKey)
     const clearedAtTime = clearedAtStr ? new Date(clearedAtStr).getTime() : 0
     let hasLoadedCache = false
@@ -4193,8 +4220,13 @@ function App() {
         if (clearedAtTime && new Date(m.created_at).getTime() <= clearedAtTime) return false
         return true
       })
-      if (activeChatRef.current?.id === chatId) {
-        setMessages(cleaned)
+      if (isSameId(activeChatRef.current?.id, chatId)) {
+        setMessages((prev) => {
+          const mergedCache = mergeHistoryWithEvents(cleaned, realtimeMessagesRef.current, eventsAtStart, chatId, { minCreatedAt: clearedAtTime })
+          return prev.length > 0 && prev.every((p, idx) => isSameId(p.id, mergedCache[idx]?.id) && p.content === mergedCache[idx]?.content && p.is_read === mergedCache[idx]?.is_read) && prev.length === mergedCache.length
+            ? prev
+            : mergedCache
+        })
         setChatLoading(false)
         hasLoadedCache = true
       }
@@ -4203,13 +4235,13 @@ function App() {
     // Check persistent IndexedDB if not in RAM
     if (!hasLoadedCache && !silent) {
       getMessagesFromDb(chatId).then((dbMsgs) => {
-        if (!networkApplied && dbMsgs && dbMsgs.length > 0 && activeChatRef.current?.id === chatId) {
+        if (!networkApplied && requestSeq === loadMessagesSeqRef.current && dbMsgs && dbMsgs.length > 0 && isSameId(activeChatRef.current?.id, chatId)) {
           const cleaned = dbMsgs.filter((m) => {
             if (hiddenMessageIds.includes(String(m.id))) return false
             if (clearedAtTime && new Date(m.created_at).getTime() <= clearedAtTime) return false
             return true
           })
-          setMessages(mergeHistoryWithEvents(cleaned, realtimeMessagesRef.current, eventsAtStart, chatId))
+          setMessages(mergeHistoryWithEvents(cleaned, realtimeMessagesRef.current, eventsAtStart, chatId, { minCreatedAt: clearedAtTime }))
           setChatLoading(false)
         }
       })
@@ -4227,14 +4259,14 @@ function App() {
         isGroup ? { groupId: chatId } : { receiverId: chatId }
       )
 
-      // Nếu trong lúc tải mạng người dùng đã chuyển sang chat khác -> BỎ QUA NGAY
-      if (activeChatRef.current?.id !== chatId) return
+      // Nếu có request mới hơn đang chạy hoặc người dùng đã chuyển sang chat khác -> BỎ QUA NGAY
+      if (requestSeq !== loadMessagesSeqRef.current || !isSameId(activeChatRef.current?.id, chatId)) return
       networkApplied = true
 
-      const msgIdMap = new Map((msgList || []).map((m) => [m.id, m]))
+      const msgIdMap = new Map((msgList || []).map((m) => [normalizeId(m.id), m]))
 
       const enriched = (msgList || []).map((m) => {
-        const replied = m.reply_to_id ? msgIdMap.get(m.reply_to_id) : null
+        const replied = m.reply_to_id ? msgIdMap.get(normalizeId(m.reply_to_id)) : null
 
         return {
           ...m,
@@ -4254,22 +4286,42 @@ function App() {
         return true
       })
 
-      if (activeChatRef.current?.id !== chatId) return
+      if (requestSeq !== loadMessagesSeqRef.current || !isSameId(activeChatRef.current?.id, chatId)) return
 
-      // A socket event can arrive while the history request is in flight.
+      // A socket event can arrive while the history request is in flight (or just before).
       // Keep those messages if the history snapshot does not contain them yet.
-      filteredMsgs = mergeHistoryWithEvents(filteredMsgs, realtimeMessagesRef.current, eventsAtStart, chatId)
+      filteredMsgs = mergeHistoryWithEvents(filteredMsgs, realtimeMessagesRef.current, eventsAtStart, chatId, { minCreatedAt: clearedAtTime })
+
+      let latestSnapshotTs = 0
+      for (const m of filteredMsgs) {
+        const ts = m?.created_at ? new Date(m.created_at).getTime() : 0
+        if (Number.isFinite(ts) && ts > latestSnapshotTs) latestSnapshotTs = ts
+      }
 
       setMessages((prev) => {
-        if (activeChatRef.current?.id !== chatId) return prev
-        // Giữ lại các tin nhắn/ảnh đang gửi (is_optimistic) để không bị mất khi có nhịp đồng bộ ngầm
-        const inFlightOptimistic = prev.filter(
-          (m) => m.is_optimistic && !filteredMsgs.some((srv) => srv.content === m.content)
-        )
-        const merged = inFlightOptimistic.length > 0 ? [...filteredMsgs, ...inFlightOptimistic] : filteredMsgs
+        if (requestSeq !== loadMessagesSeqRef.current || !isSameId(activeChatRef.current?.id, chatId)) return prev
+        const currentActive = activeChatRef.current
+        const curUserId = currentUserRef.current?.id || activeUid
+        // Bảo toàn tin realtime đã xác nhận mới hơn snapshot (tránh race condition nếu response mạng về trễ hơn socket)
+        let withNewerRealtime = filteredMsgs
+        const filteredIdSet = new Set(filteredMsgs.map((m) => normalizeId(m.id)))
+        for (const p of prev) {
+          if (!p || p.is_optimistic) continue
+          const pid = normalizeId(p.id)
+          if (!pid || filteredIdSet.has(pid)) continue
+          if (!isMessageForConversation(p, currentActive, curUserId)) continue
+          const pts = p.created_at ? new Date(p.created_at).getTime() : 0
+          if (clearedAtTime && Number.isFinite(pts) && pts <= clearedAtTime) continue
+          if (latestSnapshotTs > 0 && Number.isFinite(pts) && pts > latestSnapshotTs) {
+            withNewerRealtime = applyRealtimeMessage(withNewerRealtime, p)
+            filteredIdSet.add(pid)
+          }
+        }
+        // Giữ lại các tin nhắn/ảnh đang gửi (is_optimistic) theo từng bộ đếm (sender_id, content)
+        const merged = mergeBackgroundOptimisticMessages(withNewerRealtime, prev)
         const hasChange =
           prev.length !== merged.length ||
-          prev.some((m, idx) => m.is_read !== merged[idx]?.is_read || String(m.id) !== String(merged[idx]?.id) || m.content !== merged[idx]?.content)
+          prev.some((m, idx) => m.is_read !== merged[idx]?.is_read || !isSameId(m.id, merged[idx]?.id) || m.content !== merged[idx]?.content)
         if (!hasChange) return prev
         return merged
       })
@@ -4296,7 +4348,7 @@ function App() {
       // Đánh dấu đã đọc các tin nhắn nhận được
       if (!isGroup) {
         const unreadIds = (msgList || [])
-          .filter((m) => String(m.sender_id) === String(chatId) && !m.is_read)
+          .filter((m) => isSameId(m.sender_id, chatId) && !m.is_read)
           .map((m) => m.id)
         if (unreadIds.length > 0) {
           messagesApi.markAsRead({ messageIds: unreadIds }).catch(() => {})
@@ -4307,7 +4359,7 @@ function App() {
         console.error('Load messages error:', error)
       }
     } finally {
-      if (!silent && activeChatRef.current?.id === chatId) {
+      if (!silent && requestSeq === loadMessagesSeqRef.current && isSameId(activeChatRef.current?.id, chatId)) {
         setChatLoading(false)
       }
     }
@@ -4790,15 +4842,36 @@ function App() {
     document.addEventListener('visibilitychange', handleVisibilityChange)
 
     // Khi socket kết nối lại (mất mạng, đổi instance backend), đồng bộ ngay để không lỡ sự kiện
-    const realtimeSocket = getSocket()
     const handleRealtimeResync = () => {
       syncFriendState()
       const chatId = activeChatRef.current?.id
       if (chatId && chatId !== CLOUDCHAT_BOT_ID) loadMessages(chatId, true)
     }
-    const handleSocketReconnect = () => handleRealtimeResync()
-    realtimeSocket?.on('connect', handleSocketReconnect)
-    realtimeSocket?.on('realtime_resync', handleRealtimeResync)
+    let hasConnectedOnce = Boolean(getSocket()?.connected)
+    const handleSocketReconnect = () => {
+      if (!hasConnectedOnce) {
+        hasConnectedOnce = true
+        return
+      }
+      handleRealtimeResync()
+    }
+    let boundControlSocket = null
+    const bindControlSocket = (sock) => {
+      if (boundControlSocket && boundControlSocket !== sock) {
+        boundControlSocket.off('connect', handleSocketReconnect)
+        boundControlSocket.off('realtime_resync', handleRealtimeResync)
+      }
+      boundControlSocket = sock
+      if (!boundControlSocket) return
+      boundControlSocket.off('connect', handleSocketReconnect)
+      boundControlSocket.off('realtime_resync', handleRealtimeResync)
+      boundControlSocket.on('connect', handleSocketReconnect)
+      boundControlSocket.on('realtime_resync', handleRealtimeResync)
+    }
+    bindControlSocket(getSocket() || initSocket())
+    const unsubscribeSocketInstance = onSocketInstanceChange((nextSocket) => {
+      bindControlSocket(nextSocket)
+    })
 
     const messageChannel = supabase
       .channel('cloudchat-messages-realtime')
@@ -4808,18 +4881,21 @@ function App() {
         async (payload) => {
           const newMsg = payload.new
           if (!newMsg) return
+          const recvPerf = typeof performance !== 'undefined' ? performance.now() : Date.now()
+          const curUser = currentUserRef.current || currentUser
+          const curUserId = curUser?.id
 
           // Cập nhật người gửi đang hoạt động ngay lập tức
           if (newMsg.sender_id) {
-            const sId = String(newMsg.sender_id).trim().toLowerCase()
+            const sId = normalizeId(newMsg.sender_id)
             const nowIso = new Date().toISOString()
             setFriends((prev) =>
               prev.map((f) =>
-                String(f.id).trim().toLowerCase() === sId ? { ...f, is_online: true, last_seen: nowIso } : f
+                normalizeId(f.id) === sId ? { ...f, is_online: true, last_seen: nowIso } : f
               )
             )
             setActiveChat((prev) =>
-              prev && String(prev.id).trim().toLowerCase() === sId
+              prev && normalizeId(prev.id) === sId
                 ? { ...prev, is_online: true, last_seen: nowIso }
                 : prev
             )
@@ -4827,28 +4903,33 @@ function App() {
 
           // Bảo mật Realtime: Loại bỏ ngay tin nhắn không thuộc về user hiện tại
           const isMyGroup = newMsg.group_id
-            ? groupsRef.current.some((g) => String(g.id) === String(newMsg.group_id))
+            ? groupsRef.current.some((g) => isSameId(g.id, newMsg.group_id))
             : false
-          const isMyDirect = !newMsg.group_id && (String(newMsg.sender_id) === String(currentUser.id) || String(newMsg.receiver_id) === String(currentUser.id))
+          const isMyDirect = !newMsg.group_id && (isSameId(newMsg.sender_id, curUserId) || isSameId(newMsg.receiver_id, curUserId))
 
           if (!isMyGroup && !isMyDirect) return
 
           const currentActive = activeChatRef.current
+          const isForActiveChat = isMessageForConversation(newMsg, currentActive, curUserId)
+          const eventChatId = resolveConversationChatId(newMsg, curUserId)
 
-          const isForActiveChat = currentActive && (
-            (currentActive.is_group && String(newMsg.group_id) === String(currentActive.id)) ||
-            (!currentActive.is_group && !newMsg.group_id && (
-              (String(newMsg.sender_id) === String(currentActive.id) && String(newMsg.receiver_id) === String(currentUser.id)) ||
-              (String(newMsg.sender_id) === String(currentUser.id) && String(newMsg.receiver_id) === String(currentActive.id))
-            ))
-          )
+          if (import.meta.env?.DEV) {
+            console.debug('[CloudChat RT 2/4 route]', {
+              msgId: String(newMsg.id || '').slice(0, 8),
+              isMyDirect,
+              isForActiveChat,
+              eventChatId: eventChatId.slice(0, 8),
+              activeChatId: normalizeId(currentActive?.id).slice(0, 8),
+              t: Math.round(recvPerf),
+            })
+          }
 
           // The server includes sender details in new_message. Avoid delaying
           // delivery on a second HTTP request when that data is available.
-          const senderInfo = String(newMsg.sender_id) === String(currentUser.id)
-            ? currentUser
-            : activeChatRef.current && String(activeChatRef.current.id) === String(newMsg.sender_id)
-              ? activeChatRef.current
+          const senderInfo = isSameId(newMsg.sender_id, curUserId)
+            ? curUser
+            : currentActive && isSameId(currentActive.id, newMsg.sender_id)
+              ? currentActive
               : null
 
           const enrichedMsg = {
@@ -4858,10 +4939,9 @@ function App() {
             sender_avatar: newMsg.sender_avatar || senderInfo?.avatar_url || '',
           }
 
-          const eventChatId = newMsg.group_id || (String(newMsg.sender_id) === String(currentUser.id) ? newMsg.receiver_id : newMsg.sender_id)
           if (eventChatId && newMsg.id) {
             const events = realtimeMessagesRef.current
-            events.set(String(newMsg.id), { chatId: String(eventChatId), message: enrichedMsg })
+            events.set(normalizeId(newMsg.id), { chatId: eventChatId, message: enrichedMsg, receivedAt: Date.now() })
             if (events.size > 200) events.delete(events.keys().next().value)
           }
 
@@ -4877,41 +4957,66 @@ function App() {
           }
 
           if (isForActiveChat) {
-            setMessages((prev) => {
-              const filtered = prev.filter((m) => !m.is_optimistic || m.content !== newMsg.content)
-              if (filtered.some((m) => String(m.id) === String(newMsg.id))) return filtered
-              const updated = [...filtered, enrichedMsg]
-              if (currentActive?.id) {
-                setMemoryCachedMessages(currentActive.id, updated)
-                saveMessagesToDb(currentActive.id, updated)
-              }
-              return updated
-            })
+            if (import.meta.env?.DEV && newMsg.id) {
+              pendingRtTelemetryRef.current.set(normalizeId(newMsg.id), recvPerf)
+              console.debug('[CloudChat RT 3/4 state]', {
+                msgId: String(newMsg.id || '').slice(0, 8),
+                t: Math.round(typeof performance !== 'undefined' ? performance.now() : Date.now()),
+              })
+            }
 
-            if (String(newMsg.receiver_id) === String(currentUser.id) && !newMsg.is_read) {
+            setMessages((prev) => applyRealtimeMessage(prev, enrichedMsg))
+
+            if (currentActive?.id) {
+              const cached = getMemoryCachedMessages(currentActive.id)
+              if (cached && Array.isArray(cached)) {
+                const updatedCache = applyRealtimeMessage(cached, enrichedMsg)
+                setMemoryCachedMessages(currentActive.id, updatedCache)
+                saveMessagesToDb(currentActive.id, updatedCache)
+              }
+            }
+
+            if (isSameId(newMsg.receiver_id, curUserId) && !newMsg.is_read) {
               messagesApi.markAsRead({ messageIds: [newMsg.id] }).catch(() => {})
             }
-          } else {
-            const chatTargetId = newMsg.group_id || (String(newMsg.sender_id) === String(currentUser.id) ? newMsg.receiver_id : newMsg.sender_id)
-            if (chatTargetId) {
-              const cached = getMemoryCachedMessages(chatTargetId)
-              if (cached && Array.isArray(cached)) {
-                const filtered = cached.filter((m) => !m.is_optimistic || m.content !== newMsg.content)
-                if (!filtered.some((m) => String(m.id) === String(newMsg.id))) {
-                  const updated = [...filtered, enrichedMsg]
-                  setMemoryCachedMessages(chatTargetId, updated)
-                  saveMessagesToDb(chatTargetId, updated)
-                }
-              }
+          } else if (eventChatId) {
+            const cached = getMemoryCachedMessages(eventChatId)
+            if (cached && Array.isArray(cached)) {
+              const updatedCache = applyRealtimeMessage(cached, enrichedMsg)
+              setMemoryCachedMessages(eventChatId, updatedCache)
+              saveMessagesToDb(eventChatId, updatedCache)
+            } else {
+              getMessagesFromDb(eventChatId).then((dbMsgs) => {
+                const base = Array.isArray(dbMsgs) ? dbMsgs : []
+                const updatedCache = applyRealtimeMessage(base, enrichedMsg)
+                setMemoryCachedMessages(eventChatId, updatedCache)
+                saveMessagesToDb(eventChatId, updatedCache)
+              })
             }
           }
 
           if (eventChatId && !newMsg.group_id) {
-            setFriends((previous) => previous.map((friend) =>
-              String(friend.id) === String(eventChatId) && (!friend.last_message_time || new Date(newMsg.created_at) >= new Date(friend.last_message_time))
-                ? { ...friend, last_message: newMsg.content, last_message_time: newMsg.created_at, last_message_sender_id: newMsg.sender_id }
-                : friend
-            ))
+            const msgIdKey = normalizeId(newMsg.id)
+            const shouldIncrementUnread =
+              !isForActiveChat &&
+              isSameId(newMsg.receiver_id, curUserId) &&
+              msgIdKey &&
+              !countedUnreadIdsRef.current.has(msgIdKey)
+            if (shouldIncrementUnread) {
+              countedUnreadIdsRef.current.add(msgIdKey)
+              if (countedUnreadIdsRef.current.size > 500) {
+                countedUnreadIdsRef.current.delete(countedUnreadIdsRef.current.values().next().value)
+              }
+            }
+            setFriends((previous) => previous.map((friend) => {
+              if (!isSameId(friend.id, eventChatId)) return friend
+              const isNewer = !friend.last_message_time || new Date(newMsg.created_at) >= new Date(friend.last_message_time)
+              return {
+                ...friend,
+                ...(isNewer ? { last_message: newMsg.content, last_message_time: newMsg.created_at, last_message_sender_id: newMsg.sender_id } : {}),
+                unread_count: shouldIncrementUnread ? (friend.unread_count || 0) + 1 : (isForActiveChat ? 0 : (friend.unread_count || 0)),
+              }
+            }))
           }
         }
       )
@@ -4996,8 +5101,8 @@ function App() {
       clearInterval(friendSyncTimer)
       window.removeEventListener('focus', handleWindowFocus)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
-      realtimeSocket?.off('connect', handleSocketReconnect)
-      realtimeSocket?.off('realtime_resync', handleRealtimeResync)
+      unsubscribeSocketInstance()
+      bindControlSocket(null)
       supabase.removeChannel(messageChannel)
       supabase.removeChannel(friendshipChannel)
       supabase.removeChannel(userStatusChannel)
@@ -5016,7 +5121,14 @@ function App() {
     if (prevChatIdRef.current !== activeChat.id) {
       prevChatIdRef.current = activeChat.id
       isJustSwitchedChatRef.current = true
+      wasNearBottomRef.current = true
     }
+
+    setFriends((prev) =>
+      prev.some((f) => isSameId(f.id, activeChat.id) && (f.unread_count || 0) > 0)
+        ? prev.map((f) => (isSameId(f.id, activeChat.id) ? { ...f, unread_count: 0 } : f))
+        : prev
+    )
 
     setVisibleCount(20) // Reset về 20 tin nhắn mỗi khi đổi chat
 
@@ -5066,12 +5178,29 @@ function App() {
   useLayoutEffect(() => {
     if (!activeChat?.id || messages.length === 0) return
 
+    if (import.meta.env?.DEV && pendingRtTelemetryRef.current.size > 0) {
+      const nowPerf = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      for (const m of messages) {
+        const mid = normalizeId(m?.id)
+        const startPerf = pendingRtTelemetryRef.current.get(mid)
+        if (startPerf !== undefined) {
+          pendingRtTelemetryRef.current.delete(mid)
+          console.debug('[CloudChat RT 4/4 render]', {
+            msgId: mid.slice(0, 8),
+            dtMs: Math.round((nowPerf - startPerf) * 10) / 10,
+            totalInState: messages.length,
+          })
+        }
+      }
+    }
+
     const container = messagesContainerRef.current
     if (!container) return
 
     // 1. Khi vừa bấm chuyển sang đoạn chat: Đứng yên ngay tại tin nhắn hiện tại (dưới đáy), không chạy animation từ trên xuống
     if (isJustSwitchedChatRef.current) {
       isJustSwitchedChatRef.current = false
+      wasNearBottomRef.current = true
       container.scrollTop = container.scrollHeight
       requestAnimationFrame(() => {
         if (container) container.scrollTop = container.scrollHeight
@@ -5082,16 +5211,18 @@ function App() {
     // 2. Khi chính bạn vừa gửi tin nhắn: Cuộn mượt nhẹ nhàng xuống đáy hộp tin nhắn (không cuộn khung ngoài trang web)
     if (userSentMessageRef.current) {
       userSentMessageRef.current = false
+      wasNearBottomRef.current = true
       if (container) {
         container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' })
       }
       return
     }
 
-    // 3. Khi đang ở gần đáy (trong vòng 150px) và có tin nhắn mới tới: Tự động ghim đáy tức thì
-    const isNearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 150
+    // 3. Khi đang ở gần đáy (trước hoặc ngay khi tin mới thêm vào): Tự động ghim đáy tức thì
+    const isNearBottom = wasNearBottomRef.current || (container.scrollHeight - container.scrollTop - container.clientHeight < 180)
     if (isNearBottom) {
       container.scrollTop = container.scrollHeight
+      wasNearBottomRef.current = true
     }
   }, [messages, activeChat?.id])
 
@@ -5197,23 +5328,26 @@ function App() {
       if (error) throw error
 
       setMessages((current) => {
-        const updated = current.map((m) =>
-          m.id === tempId
-            ? {
-              ...m,
-              id: inserted.id,
-              is_optimistic: false,
-              created_at: inserted.created_at,
-            }
-            : m
-        )
+        const alreadyHasInserted = current.some((m) => isSameId(m.id, inserted.id))
+        const updated = alreadyHasInserted
+          ? current.filter((m) => m.id !== tempId)
+          : current.map((m) =>
+              m.id === tempId
+                ? {
+                  ...m,
+                  id: inserted.id,
+                  is_optimistic: false,
+                  created_at: inserted.created_at,
+                }
+                : m
+            )
         setMemoryCachedMessages(activeChat.id, updated)
         saveMessagesToDb(activeChat.id, updated)
         return updated
       })
 
       setFriends((previous) => previous.map((friend) =>
-        String(friend.id) === String(activeChat.id) && (!friend.last_message_time || new Date(inserted.created_at) >= new Date(friend.last_message_time))
+        isSameId(friend.id, activeChat.id) && (!friend.last_message_time || new Date(inserted.created_at) >= new Date(friend.last_message_time))
           ? { ...friend, last_message: finalContent, last_message_time: inserted.created_at, last_message_sender_id: currentUser.id }
           : friend
       ))
@@ -6574,6 +6708,11 @@ function App() {
                                 <span className="tg-chat-preview">
                                   {formatLastMessagePreview(item, currentUser)}
                                 </span>
+                                {!isGroup && (item.unread_count || 0) > 0 && !isSameId(activeChat?.id, item.id) && (
+                                  <span className="tg-unread-badge">
+                                    {item.unread_count > 99 ? '99+' : item.unread_count}
+                                  </span>
+                                )}
                               </div>
                             </div>
                           </button>
@@ -6940,7 +7079,14 @@ function App() {
               )}
 
               {/* Telegram Messages Scroll */}
-              <div className="tg-messages-scroll" ref={messagesContainerRef}>
+              <div
+                className="tg-messages-scroll"
+                ref={messagesContainerRef}
+                onScroll={(e) => {
+                  const el = e.currentTarget
+                  wasNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 150
+                }}
+              >
                 {chatLoading ? (
                   <div className="tg-messages-loading">
                     <div className="tg-spinner" />

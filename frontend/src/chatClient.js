@@ -8,6 +8,7 @@ import {
   initSocket,
   getSocket,
   disconnectSocket,
+  onSocketInstanceChange,
   getToken,
   setToken,
 } from './api.js'
@@ -633,39 +634,73 @@ export const chatClient = {
   // ==========================================================================
   // REALTIME WEBSOCKET CHANNELS (CHUYỂN TIẾP TỚI SOCKET.IO)
   // ==========================================================================
-  channel: (channelName) => {
-    const socket = getSocket() || initSocket()
+  channel: () => {
     const boundHandlers = []
+    let currentSocket = getSocket() || initSocket()
+
+    const attachToSocket = (nextSocket) => {
+      if (currentSocket && currentSocket !== nextSocket) {
+        boundHandlers.forEach(([event, handler]) => currentSocket.off(event, handler))
+      }
+      currentSocket = nextSocket
+      if (!currentSocket) return
+      boundHandlers.forEach(([event, handler]) => {
+        currentSocket.off(event, handler)
+        currentSocket.on(event, handler)
+      })
+    }
+
+    const unsubscribeSocketChange = onSocketInstanceChange((nextSocket) => {
+      attachToSocket(nextSocket)
+    })
+
     const bind = (event, handler) => {
-      socket.on(event, handler)
       boundHandlers.push([event, handler])
+      if (currentSocket) {
+        currentSocket.on(event, handler)
+      }
     }
 
     const channelObj = {
-      _socket: socket,
+      _getSocket: () => currentSocket,
       _handlers: boundHandlers,
-      on: (eventType, filter, callback) => {
-        if (!socket) return channelObj
+      _unsubscribeSocketChange: unsubscribeSocketChange,
+      on: (_eventType, filter, callback) => {
+        const evt = String(filter?.event || '*').toUpperCase()
 
         if (filter?.table === 'messages') {
-          bind('new_message', (msg) => {
-            callback({ eventType: 'INSERT', new: msg })
-          })
-          bind('message_revoked', (msg) => {
-            callback({ eventType: 'UPDATE', new: msg })
-          })
+          if (evt === 'INSERT' || evt === '*') {
+            bind('new_message', (msg) => {
+              if (import.meta.env?.DEV) {
+                console.debug('[CloudChat RT 1/4 recv]', {
+                  msgId: String(msg?.id || '').slice(0, 8),
+                  t: Math.round(performance.now()),
+                })
+              }
+              callback({ eventType: 'INSERT', new: msg })
+            })
+          }
+          if (evt === 'UPDATE' || evt === '*') {
+            bind('message_revoked', (msg) => {
+              callback({ eventType: 'UPDATE', new: msg })
+            })
+          }
         }
 
         if (filter?.table === 'friendships') {
-          bind('incoming_friend_request', (req) => {
-            callback({ eventType: 'INSERT', new: req })
-          })
-          bind('friendship_updated', (f) => {
-            callback({ eventType: 'UPDATE', new: f })
-          })
-          bind('block_updated', (b) => {
-            callback({ eventType: 'UPDATE', new: b })
-          })
+          if (evt === 'INSERT' || evt === '*') {
+            bind('incoming_friend_request', (req) => {
+              callback({ eventType: 'INSERT', new: req })
+            })
+          }
+          if (evt === 'UPDATE' || evt === '*') {
+            bind('friendship_updated', (f) => {
+              callback({ eventType: 'UPDATE', new: f })
+            })
+            bind('block_updated', (b) => {
+              callback({ eventType: 'UPDATE', new: b })
+            })
+          }
         }
 
         if (filter?.table === 'users' || filter?.table === 'profiles') {
@@ -688,6 +723,9 @@ export const chatClient = {
       },
 
       subscribe: () => {
+        if (!currentSocket) {
+          attachToSocket(getSocket() || initSocket())
+        }
         return channelObj
       },
     }
@@ -697,9 +735,17 @@ export const chatClient = {
 
   removeChannel: (channel) => {
     // Giữ kết nối socket, chỉ gỡ các listener của channel này để tránh nhân đôi sự kiện
-    if (!channel?._socket || !Array.isArray(channel._handlers)) return
-    channel._handlers.forEach(([event, handler]) => channel._socket.off(event, handler))
-    channel._handlers.length = 0
+    if (!channel) return
+    if (typeof channel._unsubscribeSocketChange === 'function') {
+      channel._unsubscribeSocketChange()
+    }
+    const sock = typeof channel._getSocket === 'function' ? channel._getSocket() : channel._socket
+    if (sock && Array.isArray(channel._handlers)) {
+      channel._handlers.forEach(([event, handler]) => sock.off(event, handler))
+    }
+    if (Array.isArray(channel._handlers)) {
+      channel._handlers.length = 0
+    }
   },
 }
 

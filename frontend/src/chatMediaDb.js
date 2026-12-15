@@ -12,17 +12,17 @@ export const decodedImagesCache = new Set()
 
 export function getMemoryCachedMessages(chatId) {
   if (!chatId) return null
-  return chatMemoryCache.get(String(chatId)) || null
+  return chatMemoryCache.get(String(chatId).trim().toLowerCase()) || null
 }
 
 export function setMemoryCachedMessages(chatId, messages) {
   if (!chatId || !Array.isArray(messages)) return
-  chatMemoryCache.set(String(chatId), messages)
+  chatMemoryCache.set(String(chatId).trim().toLowerCase(), messages)
 }
 
 export function clearMemoryCachedChat(chatId) {
   if (chatId) {
-    chatMemoryCache.delete(String(chatId))
+    chatMemoryCache.delete(String(chatId).trim().toLowerCase())
   } else {
     chatMemoryCache.clear()
   }
@@ -116,7 +116,7 @@ export async function saveMessagesToDb(chatId, messages) {
     // Store up to 50 most recent messages in persistent IndexedDB
     const sliceToPersist = messages.slice(-50)
     store.put({
-      chatId: String(chatId),
+      chatId: String(chatId).trim().toLowerCase(),
       messages: sliceToPersist,
       updatedAt: Date.now(),
     })
@@ -140,7 +140,7 @@ export async function getMessagesFromDb(chatId) {
     return new Promise((resolve) => {
       const tx = db.transaction(STORE_CHATS, 'readonly')
       const store = tx.objectStore(STORE_CHATS)
-      const req = store.get(String(chatId))
+      const req = store.get(String(chatId).trim().toLowerCase())
 
       req.onsuccess = () => {
         const result = req.result
@@ -172,7 +172,7 @@ export async function deleteMessagesFromDb(chatId) {
 
     const tx = db.transaction(STORE_CHATS, 'readwrite')
     const store = tx.objectStore(STORE_CHATS)
-    store.delete(String(chatId))
+    store.delete(String(chatId).trim().toLowerCase())
   } catch (err) {
     console.warn('Failed to delete messages from IndexedDB:', err)
   }
