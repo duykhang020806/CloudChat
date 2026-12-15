@@ -8036,7 +8036,7 @@ function App() {
             onDobChange={handleDobIsoChange}
             onAvatarFileSelect={handleAvatarFileSelect}
             onSubmitProfile={handleUpdateProfile}
-            profileSaving={profileSaving}
+            profileSaving={profileLoading}
             profileError={profileError}
             profileSuccess={profileSuccess}
             t={appT}
@@ -8053,7 +8053,7 @@ function App() {
             bio={profileBio}
             setBio={setProfileBio}
             onSubmitProfile={handleUpdateProfile}
-            profileSaving={profileSaving}
+            profileSaving={profileLoading}
             profileError={profileError}
             profileSuccess={profileSuccess}
             themeMode={themeMode}
