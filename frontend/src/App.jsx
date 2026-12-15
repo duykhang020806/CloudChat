@@ -58,6 +58,14 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import './App.css'
+import './styles/ux-workspaces.css'
+import { getAppT } from './i18n/translations.js'
+import { PrimaryRail, MobileBottomNav } from './layout/PrimaryNav.jsx'
+import { ConfirmDialog } from './components/ConfirmDialog.jsx'
+import { ConversationInspector } from './features/messages/ConversationInspector.jsx'
+import { FriendCenterWorkspace } from './features/friends/FriendCenterWorkspace.jsx'
+import { ProfileWorkspace } from './features/profile/ProfileWorkspace.jsx'
+import { SettingsHubWorkspace } from './features/settings/SettingsHubWorkspace.jsx'
 import { chatClient as supabase } from './chatClient'
 import { authApi, friendsApi, messagesApi, getSocket, initSocket, onSocketInstanceChange } from './api.js'
 import {
@@ -1833,6 +1841,13 @@ function App() {
   const wasNearBottomRef = useRef(true)
   const pendingRtTelemetryRef = useRef(new Map())
   const countedUnreadIdsRef = useRef(new Set())
+  const [appDestination, setAppDestination] = useState('messages')
+  const [friendCenterTab, setFriendCenterTab] = useState('friends')
+  const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false)
+  const draftsByChatRef = useRef(new Map())
+  const scrollPositionsByChatRef = useRef(new Map())
+  const messageRef = useRef(message)
+  messageRef.current = message
 
   // Auto-hide scrollbars after 3 seconds of inactivity (show only when scrolling/mouse wheel)
   useEffect(() => {
@@ -2680,7 +2695,7 @@ function App() {
 
     setProfileError('')
     setProfileSuccess('')
-    setShowProfileModal(true)
+    setAppDestination('profile')
   }
 
   // Cập nhật thông tin cá nhân (Giao diện mới: Tên hiển thị, Bio, Avatar, Giới tính, Ngày sinh)
@@ -4589,26 +4604,10 @@ function App() {
 
   // Modals & QR Safe Handlers
   const handleOpenAddFriendModal = () => {
-    setShowAddFriendModal(true)
-    setSearchFriendResult(null)
-    setSearchFriendError('')
-    setSearchFriendSuccess('')
-    setSearchFriendInput('')
-    if (currentUser?.id) {
-      const email = (currentUser.email || currentUser.username || '').toLowerCase()
-      const displayName = currentUser.display_name || (email ? email.split('@')[0] : 'User')
-      supabase.from('profiles').upsert({
-        id: currentUser.id,
-        username: email,
-        display_name: displayName,
-        avatar_url: currentUser.avatar_url || getDefaultAvatar(displayName),
-        bio: currentUser.bio || '',
-        is_online: true,
-        last_seen: new Date().toISOString()
-      }, { onConflict: 'id' }).then(({ error }) => {
-        if (error) console.warn('Sync profile error:', error.message)
-      })
-    }
+    setFriendCenterTab('add')
+    setAppDestination('friends')
+    loadFriendRequests()
+    loadSentFriendRequests()
   }
   const handleCloseAddFriendModal = () => {
     setShowAddFriendModal(false)
@@ -5119,9 +5118,16 @@ function App() {
     }
 
     if (prevChatIdRef.current !== activeChat.id) {
+      if (prevChatIdRef.current) {
+        draftsByChatRef.current.set(String(prevChatIdRef.current), messageRef.current || '')
+        if (messagesContainerRef.current) {
+          scrollPositionsByChatRef.current.set(String(prevChatIdRef.current), messagesContainerRef.current.scrollTop)
+        }
+      }
       prevChatIdRef.current = activeChat.id
       isJustSwitchedChatRef.current = true
       wasNearBottomRef.current = true
+      setMessage(draftsByChatRef.current.get(String(activeChat.id)) || '')
     }
 
     setFriends((prev) =>
@@ -5583,6 +5589,81 @@ function App() {
     }
   }
 
+  // Sync inline profile form fields whenever currentUser changes (for Profile & Settings workspaces)
+  useEffect(() => {
+    if (!currentUser?.id) return
+    setProfileDisplayName(currentUser.display_name || currentUser.username || '')
+    setProfileBio(currentUser.bio || '')
+    setProfileAvatarUrl(currentUser.avatar_url || '')
+    const storedGender =
+      currentUser.gender ||
+      currentUser.user_metadata?.gender ||
+      localStorage.getItem(`cloudchat_gender_${currentUser.id}`) ||
+      'nam'
+    setProfileGender(storedGender === 'female' || storedGender === 'nu' ? 'nu' : 'nam')
+    const storedDob =
+      currentUser.dob ||
+      currentUser.birthday ||
+      currentUser.user_metadata?.birthday ||
+      localStorage.getItem(`cloudchat_dob_${currentUser.id}`)
+    if (storedDob && typeof storedDob === 'string') {
+      const parts = storedDob.slice(0, 10).split('-')
+      if (parts.length === 3) {
+        setBirthYear(parts[0])
+        setBirthMonth(String(parseInt(parts[1], 10)).padStart(2, '0'))
+        setBirthDay(String(parseInt(parts[2], 10)).padStart(2, '0'))
+      }
+    }
+  }, [currentUser?.id, currentUser?.display_name, currentUser?.bio, currentUser?.avatar_url])
+
+  const handleNavigateDestination = (nextDest) => {
+    if (appDestination === 'messages' && activeChatRef.current?.id) {
+      draftsByChatRef.current.set(String(activeChatRef.current.id), messageRef.current || '')
+      if (messagesContainerRef.current) {
+        scrollPositionsByChatRef.current.set(
+          String(activeChatRef.current.id),
+          messagesContainerRef.current.scrollTop
+        )
+      }
+    }
+    setAppDestination(nextDest)
+    if (nextDest === 'friends') {
+      loadFriends()
+      loadFriendRequests()
+      loadSentFriendRequests()
+    } else if (nextDest === 'settings') {
+      loadBlocks()
+    } else if (nextDest === 'messages' && activeChatRef.current?.id) {
+      const savedScroll = scrollPositionsByChatRef.current.get(String(activeChatRef.current.id))
+      if (savedScroll !== undefined) {
+        requestAnimationFrame(() => {
+          if (messagesContainerRef.current) {
+            messagesContainerRef.current.scrollTop = savedScroll
+          }
+        })
+      }
+    }
+  }
+
+  // Global keyboard shortcuts: Alt+1..4 for destinations, Esc closes inspector/dialogs
+  useEffect(() => {
+    if (page !== 'chat') return
+    const onKeyDown = (e) => {
+      if (e.altKey && ['1', '2', '3', '4'].includes(e.key)) {
+        e.preventDefault()
+        const map = { '1': 'messages', '2': 'friends', '3': 'profile', '4': 'settings' }
+        handleNavigateDestination(map[e.key])
+      } else if (e.key === 'Escape') {
+        if (confirmLogoutOpen) setConfirmLogoutOpen(false)
+        else if (chatToDeleteHistory) setChatToDeleteHistory(null)
+        else if (userToBlock) setUserToBlock(null)
+        else if (showChatInfo) setShowChatInfo(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [page, confirmLogoutOpen, chatToDeleteHistory, userToBlock, showChatInfo, appDestination])
+
   // Apply Theme Mode (Sáng / Tối / Hệ Thống)
   useEffect(() => {
     const resolveTheme = (mode) => {
@@ -5911,184 +5992,58 @@ function App() {
   }
 
   const activeThemeResolved = resolveActiveTheme()
+  const appT = getAppT(authLang)
+  const totalUnreadCount = friends.reduce(
+    (sum, f) => (hiddenChats.includes(f.id) ? sum : sum + (f.unread_count || 0)),
+    0
+  )
+  const currentDobIso = `${birthYear || '2006'}-${String(birthMonth || '08').padStart(2, '0')}-${String(birthDay || '02').padStart(2, '0')}`
+  const handleDobIsoChange = (iso) => {
+    const parts = String(iso || '').split('-')
+    if (parts.length === 3) {
+      setBirthYear(parts[0])
+      setBirthMonth(parts[1])
+      setBirthDay(parts[2])
+    }
+  }
+  const handleChangeAppLang = (lang) => {
+    setAuthLang(lang)
+    try {
+      localStorage.setItem('cloudchat_auth_lang', lang)
+    } catch { }
+  }
+  const handleSelectChatWallpaperPreset = (chatId, presetId) => {
+    const updated = { ...chatWallpapers, [chatId]: presetId === 'default' ? null : { id: presetId } }
+    setChatWallpapers(updated)
+    if (currentUser?.id) {
+      try {
+        localStorage.setItem(`cloudchat_chat_wallpapers_${currentUser.id}`, JSON.stringify(updated))
+      } catch { }
+    }
+  }
 
   return (
-    <div className={`telegram-app ${activeChat ? 'has-active-chat' : ''}`}>
-      {/* Zone 1: Modern Messenger Left Folder Rail (Desktop & Tablet) */}
-      <nav className="tg-folder-rail" aria-label="Điều hướng chính">
-        <button
-          type="button"
-          className={`tg-rail-menu-btn ${showMenu ? 'active' : ''}`}
-          onClick={() => setShowMenu((prev) => !prev)}
-          title="Menu"
-          aria-label="Menu"
-        >
-          <Menu size={20} strokeWidth={1.85} />
-        </button>
+    <div className={`cc-app-shell telegram-app ${activeChat && appDestination === 'messages' ? 'has-active-chat' : ''}`}>
+      {/* Primary Navigation Rail (Desktop & Tablet): Messages, Friends, Profile, Settings */}
+      <PrimaryRail
+        destination={appDestination}
+        onNavigate={handleNavigateDestination}
+        currentUser={currentUser}
+        totalUnread={totalUnreadCount}
+        incomingRequestsCount={friendRequests.length}
+        activeThemeResolved={activeThemeResolved}
+        onToggleTheme={() => handleThemeChange(activeThemeResolved === 'light' ? 'dark' : 'light')}
+        t={appT}
+      />
 
-        <button
-          type="button"
-          className={`tg-rail-btn ${!showHiddenSection && folderTab === 'all' ? 'active' : ''}`}
-          onClick={() => {
-            setShowHiddenSection(false)
-            setFolderTab('all')
-          }}
-        >
-          <MessageSquare size={20} strokeWidth={1.85} />
-          <span>Tất cả</span>
-        </button>
-
-        <button
-          type="button"
-          className={`tg-rail-btn ${!showHiddenSection && folderTab === 'friends' ? 'active' : ''}`}
-          onClick={() => {
-            setShowHiddenSection(false)
-            setFolderTab('friends')
-          }}
-        >
-          <Users size={20} strokeWidth={1.85} />
-          <span>Bạn bè</span>
-        </button>
-
-        {friendRequests.length > 0 && (
-          <button
-            type="button"
-            className={`tg-rail-btn tg-folder-tab-enter ${!showHiddenSection && folderTab === 'requests' ? 'active' : ''}`}
-            onClick={() => {
-              setShowHiddenSection(false)
-              setFolderTab('requests')
-              setFriendRequestsModalTab('received')
-              loadFriendRequests()
-              loadSentFriendRequests()
-            }}
-          >
-            <Inbox size={20} strokeWidth={1.85} />
-            <span>Lời mời</span>
-            <span className="tg-rail-badge">{friendRequests.length}</span>
-          </button>
-        )}
-
-        <div className="tg-rail-spacer" />
-
-        <button
-          type="button"
-          className="tg-rail-btn"
-          onClick={() => handleThemeChange(activeThemeResolved === 'light' ? 'dark' : 'light')}
-          title={activeThemeResolved === 'light' ? 'Chuyển sang tối' : 'Chuyển sang sáng'}
-        >
-          {activeThemeResolved === 'light' ? <Moon size={19} strokeWidth={1.85} /> : <Sun size={19} strokeWidth={1.85} />}
-          <span>{activeThemeResolved === 'light' ? 'Tối' : 'Sáng'}</span>
-        </button>
-
-        <button
-          type="button"
-          className="tg-rail-btn"
-          onClick={() => setShowSettingsModal(true)}
-          title="Cài đặt"
-        >
-          <Settings size={19} strokeWidth={1.85} />
-          <span>Cài đặt</span>
-        </button>
-      </nav>
-
-      {/* Zone 2: Conversation List Sidebar */}
-      <aside className="tg-sidebar">
-        {/* Top Header: Hamburger Button (Mobile) + Search Bar + Add Friend */}
-        <div className="tg-sidebar-header">
-          <div className="tg-menu-wrapper" ref={menuRef}>
-            <button
-              className={`tg-menu-btn ${showMenu ? 'active' : ''}`}
-              onClick={() => setShowMenu((prev) => !prev)}
-              title="Menu"
-              aria-label="Menu"
-            >
-              <Menu size={20} strokeWidth={1.85} />
-              {friendRequests.length > 0 && <span className="tg-menu-badge-dot" />}
-            </button>
-
-            {/* Dropdown Menu */}
-            {showMenu && (
-              <div className="tg-dropdown-menu" onClick={(e) => e.stopPropagation()}>
-                <div
-                  className="tg-menu-user"
-                  onClick={() => {
-                    setShowMenu(false)
-                    handleOpenProfileModal()
-                  }}
-                  title="Thông tin tài khoản"
-                >
-                  <div className="tg-avatar sm tg-menu-avatar-wrap">
-                    <img
-                      src={currentUser?.avatar_url || getDefaultAvatar(currentUser?.display_name || currentUser?.username)}
-                      alt=""
-                      className="avatar-img"
-                      onError={(e) => {
-                        e.currentTarget.src = getDefaultAvatar(currentUser?.display_name || currentUser?.username)
-                      }}
-                    />
-                  </div>
-                  <div className="tg-menu-user-info">
-                    <strong>{currentUser?.display_name || currentUser?.username || 'Người dùng'}</strong>
-                    <span>{currentUser?.email || currentUser?.username || 'user'}</span>
-                  </div>
-                </div>
-
-                {!isOAuthUser && (
-                  <button
-                    className="tg-menu-item"
-                    onClick={() => {
-                      setShowMenu(false)
-                      setNewPassword('')
-                      setConfirmNewPassword('')
-                      setSecurityError('')
-                      setSecuritySuccess('')
-                      setShowSecurityModal(true)
-                    }}
-                  >
-                    <span className="tg-menu-icon">
-                      <Lock size={17} strokeWidth={1.85} />
-                    </span>
-                    <span>Bảo mật</span>
-                  </button>
-                )}
-
-                <button
-                  className="tg-menu-item"
-                  onClick={() => {
-                    setShowMenu(false)
-                    setShowSettingsModal(true)
-                  }}
-                >
-                  <span className="tg-menu-icon">
-                    <Settings size={17} strokeWidth={1.85} />
-                  </span>
-                  <span>Cài đặt</span>
-                  {(blockedUserIds.length + allHiddenChats.length) > 0 && (
-                    <span className="tg-menu-badge">
-                      {blockedUserIds.length + allHiddenChats.length}
-                    </span>
-                  )}
-                </button>
-
-                <div className="tg-menu-divider" />
-
-                <button
-                  className="tg-menu-item danger"
-                  onClick={() => {
-                    setShowMenu(false)
-                    handleLogout()
-                  }}
-                >
-                  <span className="tg-menu-icon">
-                    <LogOut size={17} strokeWidth={1.85} />
-                  </span>
-                  <span>Đăng xuất</span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="tg-search-bar" style={{ flex: 1 }}>
+      <div className="cc-destination-host">
+        {/* Destination 1: Messages Workspace (kept mounted via hidden to preserve activeChat, drafts & scroll) */}
+        <div className="cc-destination-pane" hidden={appDestination !== 'messages'}>
+          {/* Zone 2: Conversation List Sidebar */}
+          <aside className="tg-sidebar">
+            {/* Top Header: Search Bar + Quick Add Friend */}
+            <div className="tg-sidebar-header">
+              <div className="tg-search-bar" style={{ flex: 1 }}>
             <Search className="tg-search-icon" size={16} strokeWidth={1.85} />
             <input
               type="text"
@@ -8013,292 +7968,133 @@ function App() {
         </ErrorBoundary>
       </main>
 
-      {/* Thông tin hội thoại Panel (Khớp với Ảnh 1 & Ảnh 2) */}
+      {/* Redesigned Tabbed Conversation Inspector */}
       {activeChat && showChatInfo && (
-        <>
-          <div
-            className="tg-info-backdrop"
-            onClick={() => setShowChatInfo(false)}
-          />
-          <aside className="tg-info-panel">
-            {/* Header */}
-            <div className="tg-info-header">
-              <div className="tg-info-header-title-wrap">
-                <button
-                  className="tg-icon-btn tg-info-back-btn"
-                  onClick={() => setShowChatInfo(false)}
-                  title="Quay lại đoạn chat"
-                  aria-label="Quay lại đoạn chat"
-                >
-                  <ArrowLeft size={19} strokeWidth={1.85} />
-                </button>
-                <h3>Thông tin hội thoại</h3>
-              </div>
-              <button
-                className="tg-icon-btn tg-info-close-btn"
-                onClick={() => setShowChatInfo(false)}
-                title="Đóng thông tin hội thoại"
-                aria-label="Đóng thông tin hội thoại"
-              >
-                <X size={18} strokeWidth={1.85} />
-              </button>
-            </div>
-
-            <div className="tg-info-body">
-              {/* User Card */}
-              <div className="tg-info-user-card">
-                <div className="tg-info-avatar-large">
-                  {activeChat.avatar_url ? (
-                    <img
-                      src={activeChat.avatar_url}
-                      alt=""
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none'
-                      }}
-                    />
-                  ) : (
-                    (getFriendName(activeChat) || 'U').charAt(0).toUpperCase()
-                  )}
-                </div>
-
-                {/* Tên và Nút Đổi Biệt Danh (Chỉ 1 mình mình thấy) */}
-                <div className="tg-info-name-wrap">
-                  <h2>{getFriendName(activeChat)}</h2>
-                  {activeChat.id !== CLOUDCHAT_BOT_ID && activeChat.username !== 'cloudchat' && (
-                    <button
-                      className="tg-edit-nickname-btn"
-                      title="Đặt tên gợi nhớ (chỉ mình bạn nhìn thấy)"
-                      aria-label="Đặt tên gợi nhớ"
-                      onClick={() => {
-                        setNicknameInput(
-                          nicknames[activeChat.id] ||
-                          activeChat.display_name ||
-                          activeChat.username ||
-                          ''
-                        )
-                        setEditingNickname(true)
-                      }}
-                    >
-                      <Pencil size={14} strokeWidth={1.9} />
-                    </button>
-                  )}
-                </div>
-
-                {nicknames[activeChat.id] && (
-                  <p className="tg-info-original-name">
-                    Tên thật: {activeChat.display_name || activeChat.username} (@{activeChat.username})
-                  </p>
-                )}
-                {!nicknames[activeChat.id] && activeChat.username && (
-                  <p className="tg-info-original-name">@{activeChat.username}</p>
-                )}
-
-                <p className="tg-info-bio">
-                  {activeChat.bio || 'Chưa có tiểu sử'}
-                </p>
-              </div>
-
-              {/* Phần Lịch Sử Ảnh/Video (Chỉ hiện ảnh/video thực tế của 2 người) */}
-              <div className="tg-accordion-section">
-                <button
-                  className={`tg-accordion-header ${accordionOpen.media ? 'open' : ''}`}
-                  onClick={() =>
-                    setAccordionOpen((prev) => ({ ...prev, media: !prev.media }))
-                  }
-                >
-                  <span>Ảnh/Video ({chatMediaItems.length})</span>
-                  <span className="chevron">
-                    <ChevronDown size={16} strokeWidth={2} />
-                  </span>
-                </button>
-
-                {accordionOpen.media && (
-                  <div className="tg-accordion-content">
-                    {chatMediaItems.length > 0 ? (
-                      <>
-                        <div className="tg-media-grid">
-                          {(showAllMedia ? chatMediaItems : chatMediaItems.slice(0, 8)).map((media, idx) => (
-                            <div
-                              className="tg-media-thumb"
-                              key={idx}
-                              onClick={() => setPreviewMediaUrl(media.url)}
-                              title="Bấm để xem ảnh phóng to"
-                            >
-                              {media.type === 'video' ? (
-                                <video src={media.url} />
-                              ) : (
-                                <img
-                                  src={media.url}
-                                  alt=""
-                                  loading="lazy"
-                                  onError={(e) => {
-                                    e.currentTarget.style.opacity = '0.3'
-                                  }}
-                                />
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                        {chatMediaItems.length > 8 && (
-                          <button
-                            className="tg-view-all-btn"
-                            onClick={() => setShowAllMedia((prev) => !prev)}
-                          >
-                            {showAllMedia ? (
-                              <>
-                                <span>Thu gọn</span>
-                                <ChevronUp size={14} strokeWidth={2} />
-                              </>
-                            ) : (
-                              <>
-                                <span>Xem tất cả ({chatMediaItems.length})</span>
-                                <ChevronDown size={14} strokeWidth={2} />
-                              </>
-                            )}
-                          </button>
-                        )}
-                      </>
-                    ) : (
-                      <div className="tg-file-empty-note">
-                        Chưa có ảnh hoặc video nào được gửi
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Phần Lịch Sử File (Chỉ hiện file thực tế của 2 người) */}
-              <div className="tg-accordion-section">
-                <button
-                  className={`tg-accordion-header ${accordionOpen.files ? 'open' : ''}`}
-                  onClick={() =>
-                    setAccordionOpen((prev) => ({ ...prev, files: !prev.files }))
-                  }
-                >
-                  <span>File ({chatFileItems.length})</span>
-                  <span className="chevron">
-                    <ChevronDown size={16} strokeWidth={2} />
-                  </span>
-                </button>
-
-                {accordionOpen.files && (
-                  <div className="tg-accordion-content">
-                    {chatFileItems.length > 0 ? (
-                      <div className="tg-files-list">
-                        {chatFileItems.map((file, idx) => (
-                          <div
-                            className="tg-file-row"
-                            key={idx}
-                          >
-                            <div className={`tg-file-icon ${getFileBadgeType(file.name, file.fileType)}`}>
-                              {getFileIconSvg(file.name, file.fileType)}
-                            </div>
-                            <div className="tg-file-info">
-                              <strong title={file.name}>{file.name}</strong>
-                              <span>{file.size} • {file.date}</span>
-                            </div>
-                            <a
-                              href={sanitizeSafeUrl(file.url)}
-                              download={file.name}
-                              className="tg-file-download-action-btn"
-                              title={`Tải xuống ${file.name}`}
-                              aria-label={`Tải xuống ${file.name}`}
-                            >
-                              <Download size={16} strokeWidth={1.9} />
-                            </a>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="tg-file-empty-note">
-                        Chưa có tệp tin nào được gửi
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Phần Lịch Sử Link (Chỉ hiện liên kết thực tế của 2 người) */}
-              <div className="tg-accordion-section">
-                <button
-                  className={`tg-accordion-header ${accordionOpen.links ? 'open' : ''}`}
-                  onClick={() =>
-                    setAccordionOpen((prev) => ({ ...prev, links: !prev.links }))
-                  }
-                >
-                  <span>Link ({chatLinkItems.length})</span>
-                  <span className="chevron">
-                    <ChevronDown size={16} strokeWidth={2} />
-                  </span>
-                </button>
-
-                {accordionOpen.links && (
-                  <div className="tg-accordion-content">
-                    {chatLinkItems.length > 0 ? (
-                      <div className="tg-links-list">
-                        {chatLinkItems.map((link, idx) => (
-                          <a
-                            href={sanitizeSafeUrl(link.url)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="tg-link-row"
-                            key={idx}
-                          >
-                            <div className={`tg-link-icon-box ${link.iconType || 'generic'}`}>
-                              {link.iconType === 'github' ? (
-                                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                                  <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
-                                </svg>
-                              ) : link.iconType === 'meet' ? (
-                                <Video size={17} strokeWidth={1.85} />
-                              ) : (
-                                <Link2 size={17} strokeWidth={1.85} />
-                              )}
-                            </div>
-
-                            <div className="tg-link-details">
-                              <span className="tg-link-title">{link.title}</span>
-                              <span className="tg-link-domain">{link.domain}</span>
-                            </div>
-
-                            <span className="tg-link-date">{link.date}</span>
-                          </a>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="tg-file-empty-note">
-                        Chưa có liên kết nào được gửi
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Nút Xoá lịch sử & Chặn / Bỏ chặn người dùng */}
-              {activeChat.id !== CLOUDCHAT_BOT_ID && activeChat.username !== 'cloudchat' && friends.some((f) => String(f.id) === String(activeChat.id)) && (
-                <div className="tg-sidebar-block-action">
-                  <button
-                    type="button"
-                    className="tg-clear-history-btn"
-                    onClick={() => handleClearChatHistory(activeChat)}
-                  >
-                    <Trash2 size={16} strokeWidth={1.9} />
-                    <span>Xoá lịch sử trò chuyện</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`tg-block-user-btn ${blockedUserIds.includes(String(activeChat.id)) ? 'unblock' : ''}`}
-                    onClick={() => handleToggleBlockUser(activeChat)}
-                  >
-                    <Ban size={16} strokeWidth={1.9} />
-                    <span>{blockedUserIds.includes(String(activeChat.id)) ? 'Bỏ chặn người dùng' : 'Chặn người dùng'}</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </aside>
-        </>
+        <ConversationInspector
+          activeChat={activeChat}
+          isBot={activeChat.id === CLOUDCHAT_BOT_ID || activeChat.username === 'cloudchat'}
+          displayName={getFriendName(activeChat)}
+          nicknameValue={nicknames[activeChat.id] || ''}
+          onSaveNickname={handleSaveNickname}
+          mediaItems={chatMediaItems}
+          fileItems={chatFileItems}
+          linkItems={chatLinkItems}
+          onPreviewMedia={(url) => setPreviewMediaUrl(url)}
+          sanitizeSafeUrl={sanitizeSafeUrl}
+          activeWallpaperId={chatWallpapers[activeChat.id]?.id || 'default'}
+          onSelectWallpaper={handleSelectChatWallpaperPreset}
+          isHidden={hiddenChats.includes(activeChat.id)}
+          isFriend={friends.some((f) => isSameId(f.id, activeChat.id))}
+          isBlocked={blockedUserIds.includes(String(activeChat.id))}
+          onToggleHide={handleToggleHideChat}
+          onClearHistory={handleClearChatHistory}
+          onToggleBlock={handleToggleBlockUser}
+          onClose={() => setShowChatInfo(false)}
+          t={appT}
+        />
       )}
+        </div>
+
+        {/* Destination 2: Friend Center Workspace */}
+        <div className="cc-destination-pane" hidden={appDestination !== 'friends'}>
+          <FriendCenterWorkspace
+            currentUser={currentUser}
+            friends={friends}
+            friendRequests={friendRequests}
+            sentFriendRequests={sentFriendRequests}
+            getFriendName={getFriendName}
+            onOpenChat={(friend) => {
+              if (hiddenChats.includes(friend.id)) handleToggleHideChat(friend.id)
+              setActiveChat(friend)
+              handleNavigateDestination('messages')
+            }}
+            onBlockUser={handleToggleBlockUser}
+            onAcceptRequest={handleAcceptFriendRequest}
+            onRejectRequest={handleRejectFriendRequest}
+            onCancelSentRequest={handleCancelFriendRequest}
+            onSendFriendRequest={handleSendFriendRequest}
+            onRefreshRequests={() => {
+              loadFriendRequests()
+              loadSentFriendRequests()
+            }}
+            showToast={showFloatingToast}
+            activeTab={friendCenterTab}
+            onTabChange={setFriendCenterTab}
+            t={appT}
+          />
+        </div>
+
+        {/* Destination 3: Personal Profile Workspace */}
+        <div className="cc-destination-pane" hidden={appDestination !== 'profile'}>
+          <ProfileWorkspace
+            currentUser={currentUser}
+            displayName={profileDisplayName}
+            setDisplayName={setProfileDisplayName}
+            bio={profileBio}
+            setBio={setProfileBio}
+            avatarUrl={profileAvatarUrl}
+            gender={profileGender}
+            setGender={setProfileGender}
+            dobValue={currentDobIso}
+            onDobChange={handleDobIsoChange}
+            onAvatarFileSelect={handleAvatarFileSelect}
+            onSubmitProfile={handleUpdateProfile}
+            profileSaving={profileSaving}
+            profileError={profileError}
+            profileSuccess={profileSuccess}
+            t={appT}
+          />
+        </div>
+
+        {/* Destination 4: Settings Hub Workspace */}
+        <div className="cc-destination-pane" hidden={appDestination !== 'settings'}>
+          <SettingsHubWorkspace
+            currentUser={currentUser}
+            isOAuthUser={isOAuthUser}
+            displayName={profileDisplayName}
+            setDisplayName={setProfileDisplayName}
+            bio={profileBio}
+            setBio={setProfileBio}
+            onSubmitProfile={handleUpdateProfile}
+            profileSaving={profileSaving}
+            profileError={profileError}
+            profileSuccess={profileSuccess}
+            themeMode={themeMode}
+            onThemeChange={handleThemeChange}
+            newPassword={newPassword}
+            setNewPassword={setNewPassword}
+            confirmNewPassword={confirmNewPassword}
+            setConfirmNewPassword={setConfirmNewPassword}
+            onSubmitPassword={handleSecurityChangePassword}
+            securityLoading={securityLoading}
+            securityError={securityError}
+            securitySuccess={securitySuccess}
+            blockedUsers={blockedUsersList}
+            onUnblockUser={handleToggleBlockUser}
+            hiddenChats={allHiddenChats}
+            onUnhideChat={(id) => handleToggleHideChat(id)}
+            onOpenHiddenChat={(chat) => {
+              handleToggleHideChat(chat.id)
+              setActiveChat(chat)
+              handleNavigateDestination('messages')
+            }}
+            appLang={authLang}
+            onChangeLang={handleChangeAppLang}
+            onRequestLogout={() => setConfirmLogoutOpen(true)}
+            t={appT}
+          />
+        </div>
+      </div>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <MobileBottomNav
+        destination={appDestination}
+        onNavigate={handleNavigateDestination}
+        totalUnread={totalUnreadCount}
+        incomingRequestsCount={friendRequests.length}
+        hiddenInThread={appDestination === 'messages' && Boolean(activeChat)}
+        t={appT}
+      />
 
       {/* Lightbox Preview Modal cho Ảnh / Video */}
       {previewMediaUrl && (
@@ -8333,916 +8129,40 @@ function App() {
         </div>
       )}
 
-      {/* Modal Quản lý lời mời kết bạn (Đã nhận & Đã gửi) */}
-      {showFriendRequestsModal && (
-        <div className="modal-overlay" onClick={() => setShowFriendRequestsModal(false)}>
-          <div className="modal-card tg-requests-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <div className="modal-title-wrap">
-                <div className="modal-icon">
-                  <Mail size={18} strokeWidth={1.85} />
-                </div>
-                <div>
-                  <h3>Lời mời kết bạn</h3>
-                </div>
-              </div>
-              <button
-                className="modal-close-button"
-                onClick={() => setShowFriendRequestsModal(false)}
-                title="Đóng"
-                aria-label="Đóng"
-              >
-                <X size={18} strokeWidth={1.85} />
-              </button>
-            </div>
+      {/* Policy-Compliant Confirmation Dialogs (Destructive / Critical Security Only) */}
+      <ConfirmDialog
+        open={Boolean(chatToDeleteHistory)}
+        title={appT.clearHistory}
+        description="Toàn bộ lịch sử hiển thị trong cuộc trò chuyện này sẽ bị xóa. Hành động này không thể hoàn tác."
+        confirmLabel={appT.clearHistory}
+        cancelLabel={appT.cancel}
+        busy={isDeletingChatHistory}
+        onConfirm={confirmClearChatHistory}
+        onCancel={() => setChatToDeleteHistory(null)}
+      />
 
-            <div className="tg-modal-requests-body" style={{ display: 'flex', flexDirection: 'column', gap: 20, maxHeight: '65vh', overflowY: 'auto', padding: '12px 4px' }}>
-              {/* PHẦN 1: LỜI MỜI ĐÃ NHẬN */}
-              <div className="tg-requests-section">
-                <div className="tg-requests-section-header">
-                  <span className="tg-requests-section-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <Inbox size={15} strokeWidth={1.85} />
-                    <span>Lời mời đã nhận</span>
-                  </span>
-                  <span className={`tg-requests-count-badge ${friendRequests.length > 0 ? 'active' : ''}`}>
-                    {friendRequests.length}
-                  </span>
-                </div>
+      <ConfirmDialog
+        open={Boolean(userToBlock)}
+        title={appT.blockUser}
+        description={`Chặn ${userToBlock?.display_name || userToBlock?.username || ''} sẽ hủy kết bạn hai chiều. Khi bỏ chặn, hai bên phải kết bạn lại mới có thể nhắn tin.`}
+        confirmLabel={appT.blockUser}
+        cancelLabel={appT.cancel}
+        onConfirm={confirmBlockUser}
+        onCancel={() => setUserToBlock(null)}
+      />
 
-                {friendRequests.length > 0 ? (
-                  <div className="tg-friend-requests-list">
-                    {friendRequests.map((req) => {
-                      const reqName = req.display_name || req.username
-                      return (
-                        <div className="tg-friend-req-card" key={req.id}>
-                          <div className="tg-friend-req-user">
-                            <div className="tg-avatar sm">
-                              <img
-                                src={req.avatar_url || getDefaultAvatar(reqName)}
-                                alt=""
-                                className="avatar-img"
-                                onError={(e) => {
-                                  e.currentTarget.src = getDefaultAvatar(reqName)
-                                }}
-                              />
-                            </div>
-                            <div className="tg-friend-req-info">
-                              <div className="tg-friend-req-top">
-                                <span className="tg-friend-req-name" title={reqName}>
-                                  {reqName}
-                                </span>
-                                <span className="tg-friend-req-time">
-                                  {formatChatListTime(req.created_at)}
-                                </span>
-                              </div>
-                              <span className="tg-friend-req-uname">{req.username}</span>
-                              {req.bio && <p className="tg-friend-req-bio">{req.bio}</p>}
-                            </div>
-                          </div>
-
-                          <div className="tg-friend-req-actions">
-                            <button
-                              className="tg-req-accept-btn"
-                              onClick={() => handleAcceptFriendRequest(req.id)}
-                            >
-                              <Check size={15} strokeWidth={2.2} />
-                              <span>Đồng ý</span>
-                            </button>
-                            <button
-                              className="tg-req-reject-btn"
-                              onClick={() => handleRejectFriendRequest(req.id)}
-                            >
-                              <X size={15} strokeWidth={2.2} />
-                              <span>Từ chối</span>
-                            </button>
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                ) : (
-                  <div className="tg-empty-section-hint">
-                    Không có lời mời nào gửi đến bạn
-                  </div>
-                )}
-              </div>
-
-              {/* PHẦN 2: LỜI MỜI ĐÃ GỬI */}
-              <div className="tg-requests-section" style={{ marginTop: 8 }}>
-                <div className="tg-requests-section-header">
-                  <span className="tg-requests-section-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <Send size={15} strokeWidth={1.85} />
-                    <span>Lời mời bạn đã gửi</span>
-                  </span>
-                  <span className={`tg-requests-count-badge ${sentFriendRequests.length > 0 ? 'active' : ''}`}>
-                    {sentFriendRequests.length}
-                  </span>
-                </div>
-
-                {sentFriendRequests.length > 0 ? (
-                  <div className="tg-friend-requests-list">
-                    {sentFriendRequests.map((req) => {
-                      const reqName = req.display_name || req.username
-                      return (
-                        <div className="tg-friend-req-card" key={req.id}>
-                          <div className="tg-friend-req-user">
-                            <div className="tg-avatar sm">
-                              <img
-                                src={req.avatar_url || getDefaultAvatar(reqName)}
-                                alt=""
-                                className="avatar-img"
-                                onError={(e) => {
-                                  e.currentTarget.src = getDefaultAvatar(reqName)
-                                }}
-                              />
-                            </div>
-                            <div className="tg-friend-req-info">
-                              <div className="tg-friend-req-top">
-                                <span className="tg-friend-req-name" title={reqName}>
-                                  {reqName}
-                                </span>
-                                <span className="tg-friend-req-time">
-                                  {formatChatListTime(req.created_at)}
-                                </span>
-                              </div>
-                              <span className="tg-friend-req-uname">{req.username}</span>
-                              <span className="tg-friend-req-status-tag">Đang chờ đối phương phản hồi...</span>
-                              {req.bio && <p className="tg-friend-req-bio">{req.bio}</p>}
-                            </div>
-                          </div>
-
-                          <div className="tg-friend-req-actions">
-                            <button
-                              className="tg-req-cancel-btn"
-                              onClick={() => handleCancelFriendRequest(req.id)}
-                            >
-                              <RotateCcw size={14} strokeWidth={2} />
-                              <span>Thu hồi lời mời</span>
-                            </button>
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                ) : (
-                  <div className="tg-empty-section-hint">
-                    Bạn chưa gửi lời mời kết bạn nào đang chờ
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="modal-footer" style={{ marginTop: 20 }}>
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={() => setShowFriendRequestsModal(false)}
-              >
-                Đóng
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Contacts Modal (Danh bạ bạn bè) */}
-      {showContactsModal && (
-        <div className="modal-overlay" onClick={() => setShowContactsModal(false)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <div className="modal-title-wrap">
-                <div className="modal-icon">
-                  <Users size={18} strokeWidth={1.85} />
-                </div>
-                <div>
-                  <h3>Danh bạ (Contacts)</h3>
-                </div>
-              </div>
-              <button
-                className="modal-close-button"
-                onClick={() => setShowContactsModal(false)}
-                title="Đóng"
-                aria-label="Đóng"
-              >
-                <X size={18} strokeWidth={1.85} />
-              </button>
-            </div>
-
-            {friendRequests.length > 0 && (
-              <div style={{ marginBottom: 18 }}>
-                <h4 style={{ color: '#8774e1', margin: '0 0 10px', fontSize: 13, textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                  Lời mời kết bạn ({friendRequests.length})
-                </h4>
-                <div className="contacts-list">
-                  {friendRequests.map((req) => (
-                    <div className="contact-item" key={req.id}>
-                      <div className="contact-user">
-                        <div className="tg-avatar sm">
-                          {(req.username || req.name || 'U').charAt(0).toUpperCase()}
-                        </div>
-                        <div>
-                          <strong>{req.username}</strong>
-                          <span>Đã gửi lời mời kết bạn</span>
-                        </div>
-                      </div>
-                      <button
-                        className="primary-button"
-                        style={{ height: 34, padding: '0 14px', fontSize: 12 }}
-                        onClick={() => handleAcceptFriendRequest(req.id)}
-                      >
-                        Chấp nhận
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <h4 style={{ color: '#8995a5', margin: 0, fontSize: 13, textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                Danh sách bạn bè
-              </h4>
-              <button
-                type="button"
-                className="secondary-button"
-                style={{ padding: '6px 12px', fontSize: 12 }}
-                onClick={() => {
-                  setShowContactsModal(false)
-                  handleOpenAddFriendModal()
-                }}
-              >
-                + Thêm bạn mới
-              </button>
-            </div>
-
-            <div className="contacts-list">
-              {friends.length > 0 ? (
-                friends.map((friend) => (
-                  <div className="contact-item" key={friend.id}>
-                    <div className="contact-user">
-                      <div className="tg-avatar sm">
-                        {friend.avatar_url ? (
-                          <img src={friend.avatar_url} alt="" className="avatar-img" />
-                        ) : (
-                          (friend.display_name || friend.username || 'U').charAt(0).toUpperCase()
-                        )}
-                        <div className={`tg-online-dot ${friend.is_online ? 'online' : 'offline'}`} />
-                      </div>
-                      <div>
-                        <strong>{getFriendName(friend)}</strong>
-                        <span style={{ fontSize: 12, color: friend.is_online ? '#22c55e' : '#828e9f' }}>
-                          {formatUserStatus(friend)}
-                        </span>
-                      </div>
-                    </div>
-                    <button
-                      className="primary-button"
-                      style={{ height: 34, padding: '0 14px', fontSize: 12 }}
-                      onClick={() => {
-                        setActiveChat(friend)
-                        setShowContactsModal(false)
-                      }}
-                    >
-                      Nhắn tin
-                    </button>
-                  </div>
-                ))
-              ) : (
-                <div style={{ textAlign: 'center', padding: '24px 0', color: '#6a7485', fontSize: 13 }}>
-                  Chưa có bạn bè nào. Nhấn "+ Thêm bạn mới" để kết nối.
-                </div>
-              )}
-            </div>
-
-            <div className="modal-footer" style={{ marginTop: 20 }}>
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={() => setShowContactsModal(false)}
-              >
-                Đóng
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Add Friend Modal (Tìm kiếm bạn bè) */}
-      {showAddFriendModal && (
-        <div className="modal-overlay" onClick={handleCloseAddFriendModal}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <div className="modal-title-wrap">
-                <div className="modal-icon">
-                  <UserPlus size={18} strokeWidth={1.85} />
-                </div>
-                <div>
-                  <h3>Thêm bạn bè</h3>
-                </div>
-              </div>
-              <button
-                className="modal-close-button"
-                onClick={handleCloseAddFriendModal}
-                title="Đóng"
-                aria-label="Đóng"
-              >
-                <X size={18} strokeWidth={1.85} />
-              </button>
-            </div>
-
-            {searchFriendError && <div className="modal-alert error">{searchFriendError}</div>}
-            {searchFriendSuccess && <div className="modal-alert success">{searchFriendSuccess}</div>}
-
-            <form onSubmit={handleSearchFriend} className="profile-form">
-              <label>
-                Tên người dùng hoặc Email
-                <div style={{ display: 'flex', gap: 10 }}>
-                  <input
-                    type="text"
-                    placeholder="Nhập tên hiển thị hoặc email người dùng..."
-                    value={searchFriendInput}
-                    onChange={(e) => setSearchFriendInput(e.target.value)}
-                  />
-                  <button
-                    type="submit"
-                    className="primary-button"
-                    style={{ minWidth: 100, height: 48, marginTop: 0 }}
-                    disabled={searchFriendLoading || !searchFriendInput.trim()}
-                  >
-                    {searchFriendLoading ? 'Đang tìm...' : 'Tìm kiếm'}
-                  </button>
-                </div>
-              </label>
-            </form>
-
-            {searchFriendResult && (
-              <div className="qr-result-card" style={{ marginTop: 14 }}>
-                <div className="qr-result-user">
-                  <div className="tg-avatar sm">
-                    {searchFriendResult.avatar_url ? (
-                      <img src={searchFriendResult.avatar_url} alt="" className="avatar-img" />
-                    ) : (
-                      (searchFriendResult.display_name || searchFriendResult.username || 'U').charAt(0).toUpperCase()
-                    )}
-                  </div>
-                  <div>
-                    <strong>{searchFriendResult.display_name || searchFriendResult.username}</strong>
-                    <span>@{searchFriendResult.username}</span>
-                  </div>
-                </div>
-
-                <button
-                  className="primary-button"
-                  style={{ height: 36, padding: '0 16px', fontSize: 12 }}
-                  disabled={searchFriendLoading}
-                  onClick={() => handleSendFriendRequest(searchFriendResult.id)}
-                >
-                  Kết bạn
-                </button>
-              </div>
-            )}
-
-            <div className="modal-footer" style={{ marginTop: 24, display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={handleCloseAddFriendModal}
-              >
-                Đóng
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Thông tin tài khoản (Giao diện MỚI chuẩn: Avatar gọn gàng, Giới tính, Ngày sinh) */}
-      {showProfileModal && (
-        <div className="modal-overlay" onClick={() => setShowProfileModal(false)}>
-          <div className="modal-card tg-profile-modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <div className="modal-title-wrap">
-                <div className="modal-icon">
-                  <User size={18} strokeWidth={1.85} />
-                </div>
-                <div>
-                  <h3>Thông tin tài khoản</h3>
-                </div>
-              </div>
-              <button
-                className="modal-close-button"
-                onClick={() => setShowProfileModal(false)}
-                title="Đóng"
-                aria-label="Đóng"
-              >
-                <X size={18} strokeWidth={1.85} />
-              </button>
-            </div>
-
-            {profileError && <div className="modal-alert error">{profileError}</div>}
-            {profileSuccess && <div className="modal-alert success">{profileSuccess}</div>}
-
-            <form onSubmit={handleUpdateProfile} className="profile-form">
-              {/* --- COMPACT AVATAR: ICON DUY NHẤT & RÊ CHUỘT THAY ẢNH --- */}
-              <div className="profile-avatar-center">
-                <div
-                  className="profile-avatar-wrapper"
-                  onClick={() => avatarFileInputRef.current?.click()}
-                  title="Nhấp để thay đổi ảnh đại diện"
-                >
-                  {profileAvatarUrl ? (
-                    <img
-                      src={profileAvatarUrl}
-                      alt="Avatar"
-                      className="profile-avatar-img"
-                      onError={(e) => {
-                        e.currentTarget.src = getDefaultAvatar(profileDisplayName || currentUser?.display_name || currentUser?.username)
-                      }}
-                    />
-                  ) : (
-                    <img
-                      src={getDefaultAvatar(profileDisplayName || currentUser?.display_name || currentUser?.username)}
-                      alt="Avatar"
-                      className="profile-avatar-img"
-                    />
-                  )}
-
-                  {/* Nút overlay thay ảnh khi rê chuột gần */}
-                  <div className="profile-avatar-hover-overlay">
-                    <Camera size={20} strokeWidth={1.9} />
-                    <span>Thay ảnh</span>
-                  </div>
-
-                  {/* Badge camera nhỏ góc avatar */}
-                  <div className="profile-avatar-camera-badge">
-                    <Camera size={12} strokeWidth={2} />
-                  </div>
-                </div>
-
-                <input
-                  type="file"
-                  ref={avatarFileInputRef}
-                  accept="image/png,image/jpeg,image/jpg,image/webp,image/gif,image/svg+xml"
-                  onChange={handleAvatarFileSelect}
-                  style={{ display: 'none' }}
-                />
-              </div>
-
-              {/* Tên hiển thị */}
-              <label>
-                Tên hiển thị
-                <input
-                  type="text"
-                  placeholder="Nhập tên hiển thị (tối đa 50 ký tự)"
-                  value={profileDisplayName}
-                  maxLength={50}
-                  onChange={(e) => setProfileDisplayName(e.target.value)}
-                />
-              </label>
-
-
-              {/* --- THÔNG TIN CÁ NHÂN (GIỚI TÍNH & NGÀY SINH) --- */}
-              <div className="profile-personal-section">
-                <div className="profile-section-heading">Thông tin cá nhân</div>
-
-                {/* Giới tính */}
-                <div className="profile-gender-group">
-                  <label className="profile-radio-label">
-                    <input
-                      type="radio"
-                      name="gender"
-                      value="nam"
-                      checked={profileGender === 'nam'}
-                      onChange={() => setProfileGender('nam')}
-                      className="profile-radio-input"
-                    />
-                    <span className="profile-radio-custom"></span>
-                    <span className="profile-radio-text">Nam</span>
-                  </label>
-
-                  <label className="profile-radio-label">
-                    <input
-                      type="radio"
-                      name="gender"
-                      value="nu"
-                      checked={profileGender === 'nu'}
-                      onChange={() => setProfileGender('nu')}
-                      className="profile-radio-input"
-                    />
-                    <span className="profile-radio-custom"></span>
-                    <span className="profile-radio-text">Nữ</span>
-                  </label>
-                </div>
-
-                {/* Ngày sinh */}
-                <div className="profile-dob-group">
-                  <div className="profile-field-title">Ngày sinh</div>
-                  <div className="profile-dob-row">
-                    <CustomDobSelect
-                      value={birthDay}
-                      options={Array.from({ length: 31 }, (_, i) => {
-                        const val = String(i + 1).padStart(2, '0')
-                        return { value: val, label: val }
-                      })}
-                      onChange={(val) => setBirthDay(val)}
-                      placeholder="Ngày"
-                    />
-
-                    <CustomDobSelect
-                      value={birthMonth}
-                      options={Array.from({ length: 12 }, (_, i) => {
-                        const val = String(i + 1).padStart(2, '0')
-                        return { value: val, label: val }
-                      })}
-                      onChange={(val) => setBirthMonth(val)}
-                      placeholder="Tháng"
-                    />
-
-                    <CustomDobSelect
-                      value={birthYear}
-                      options={Array.from({ length: 85 }, (_, i) => {
-                        const val = String(2026 - i)
-                        return { value: val, label: val }
-                      })}
-                      onChange={(val) => setBirthYear(val)}
-                      placeholder="Năm"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Bio */}
-              <label>
-                Bio
-                <textarea
-                  placeholder="Mô tả ngắn về bạn..."
-                  value={profileBio}
-                  maxLength={200}
-                  rows={3}
-                  onChange={(e) => setProfileBio(e.target.value)}
-                />
-                <small className="field-hint text-right">{profileBio.length}/200 ký tự</small>
-              </label>
-
-
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={() => setShowProfileModal(false)}
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  className="primary-button"
-                  disabled={profileLoading}
-                >
-                  {profileLoading ? 'Đang lưu...' : 'Lưu thay đổi'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Bảo mật tài khoản (Tách riêng từ nút Bảo mật trên menu) */}
-      {showSecurityModal && (
-        <div className="modal-overlay" onClick={() => setShowSecurityModal(false)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <div className="modal-title-wrap">
-                <div className="modal-icon danger">
-                  <Lock size={18} strokeWidth={1.85} />
-                </div>
-                <div>
-                  <h3>Bảo mật tài khoản</h3>
-                </div>
-              </div>
-              <button
-                className="modal-close-button"
-                onClick={() => setShowSecurityModal(false)}
-                title="Đóng"
-                aria-label="Đóng"
-              >
-                <X size={18} strokeWidth={1.85} />
-              </button>
-            </div>
-
-            {securityError && <div className="modal-alert error">{securityError}</div>}
-            {securitySuccess && <div className="modal-alert success">{securitySuccess}</div>}
-
-            <form onSubmit={handleSecurityChangePassword} className="profile-form">
-              <label>
-                Mật khẩu mới *
-                <input
-                  type="password"
-                  placeholder="Nhập mật khẩu mới (ít nhất 6 ký tự)"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  required
-                  autoFocus
-                />
-              </label>
-
-              <label>
-                Xác nhận mật khẩu mới *
-                <input
-                  type="password"
-                  placeholder="Nhập lại mật khẩu mới"
-                  value={confirmNewPassword}
-                  onChange={(e) => setConfirmNewPassword(e.target.value)}
-                  required
-                />
-              </label>
-
-              <div className="modal-footer" style={{ marginTop: 16 }}>
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={() => setShowSecurityModal(false)}
-                >
-                  Đóng
-                </button>
-                <button
-                  type="submit"
-                  className="primary-button"
-                  disabled={securityLoading || !newPassword || !confirmNewPassword}
-                >
-                  {securityLoading ? 'Đang cập nhật...' : 'Cập nhật mật khẩu'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Cài đặt hệ thống (Thiết kế tối giản, chuyên nghiệp) */}
-      {showSettingsModal && (
-        <div className="modal-overlay tg-settings-modal-overlay" onClick={() => setShowSettingsModal(false)}>
-          <div className="modal-card tg-settings-modal-card" onClick={(e) => e.stopPropagation()}>
-            {/* Header */}
-            <div className="tg-settings-modal-header">
-              <h3 className="tg-settings-title">Cài đặt</h3>
-              <button
-                type="button"
-                className="tg-settings-close-btn"
-                onClick={() => setShowSettingsModal(false)}
-                title="Đóng"
-                aria-label="Đóng"
-              >
-                <X size={18} strokeWidth={1.85} />
-              </button>
-            </div>
-
-            {/* Segmented Tabs Navigation */}
-            <div className="tg-settings-nav-bar">
-              <button
-                type="button"
-                className={`tg-settings-nav-item ${settingsActiveTab === 'appearance' ? 'active' : ''}`}
-                onClick={() => setSettingsActiveTab('appearance')}
-              >
-                <Sun size={15} strokeWidth={1.9} />
-                <span>Giao diện</span>
-              </button>
-
-              <button
-                type="button"
-                className={`tg-settings-nav-item ${settingsActiveTab === 'blocked' ? 'active' : ''}`}
-                onClick={() => setSettingsActiveTab('blocked')}
-              >
-                <Ban size={15} strokeWidth={1.9} />
-                <span>Ẩn / Chặn</span>
-                {(blockedUserIds.length + allHiddenChats.length) > 0 && (
-                  <span className="tg-settings-badge-count">{blockedUserIds.length + allHiddenChats.length}</span>
-                )}
-              </button>
-            </div>
-
-            {/* Content Body */}
-            <div className="tg-settings-content-wrap">
-              {settingsActiveTab === 'appearance' ? (
-                <div className="tg-appearance-tab-content">
-                  <div className="tg-settings-section-label">Chế độ hiển thị</div>
-                  <div className="tg-minimal-theme-group">
-                    <button
-                      type="button"
-                      className={`tg-minimal-theme-btn ${themeMode === 'light' ? 'active' : ''}`}
-                      onClick={() => handleThemeChange('light')}
-                    >
-                      <span className="cc-theme-swatch" style={{ background: '#E5EBEF', borderColor: '#1976D2' }} />
-                      <Sun size={16} strokeWidth={1.85} />
-                      <span>Sáng</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className={`tg-minimal-theme-btn ${themeMode === 'dark' ? 'active' : ''}`}
-                      onClick={() => handleThemeChange('dark')}
-                    >
-                      <span className="cc-theme-swatch" style={{ background: '#0E1621', borderColor: '#73A8E2' }} />
-                      <Moon size={16} strokeWidth={1.85} />
-                      <span>Tối</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className={`tg-minimal-theme-btn ${themeMode === 'system' ? 'active' : ''}`}
-                      onClick={() => handleThemeChange('system')}
-                    >
-                      <span className="cc-theme-swatch" style={{ background: 'linear-gradient(135deg, #0E1621 50%, #E5EBEF 50%)' }} />
-                      <Monitor size={16} strokeWidth={1.85} />
-                      <span>Hệ thống</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="tg-blocked-tab-content">
-                  {/* PHẦN 1: NGƯỜI DÙNG ĐÃ CHẶN */}
-                  <div className="tg-settings-section-label">
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      <Ban size={14} strokeWidth={1.9} />
-                      <span>Người dùng đã chặn</span>
-                    </span>
-                    <span>{blockedUserIds.length} người</span>
-                  </div>
-
-                  {blockedUserIds.length === 0 ? (
-                    <div className="tg-blocked-empty-minimal" style={{ marginBottom: '16px' }}>
-                      Chưa có người dùng nào bị chặn
-                    </div>
-                  ) : (
-                    <div className="tg-blocked-list-container" style={{ marginBottom: '16px' }}>
-                      {blockedUserIds.map((bId) => {
-                        const targetUser =
-                          blockedUsersList.find((u) => String(u.id) === String(bId)) ||
-                          friends.find((f) => String(f.id) === String(bId)) || {
-                            id: bId,
-                            display_name: 'Người dùng ' + String(bId).slice(0, 6),
-                            username: 'user_' + String(bId).slice(0, 6),
-                          }
-                        const name = targetUser.display_name || targetUser.username
-                        return (
-                          <div className="tg-blocked-card-item" key={bId}>
-                            <div className="tg-blocked-card-left">
-                              <div className="tg-avatar sm">
-                                {targetUser.avatar_url ? (
-                                  <img src={targetUser.avatar_url} alt="" className="avatar-img" />
-                                ) : (
-                                  (name || 'U').charAt(0).toUpperCase()
-                                )}
-                              </div>
-                              <div className="tg-blocked-card-info">
-                                <strong className="tg-blocked-name">{name}</strong>
-                                <span className="tg-blocked-handle">@{targetUser.username}</span>
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              className="tg-unblock-action-btn"
-                              onClick={() => handleToggleBlockUser(targetUser)}
-                            >
-                              Bỏ chặn
-                            </button>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-
-                  {/* PHẦN 2: ĐOẠN CHAT ĐÃ ẨN */}
-                  <div className="tg-settings-section-label" style={{ marginTop: 16, borderTop: '1px solid var(--cc-border-subtle)', paddingTop: 14 }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      <EyeOff size={14} strokeWidth={1.9} />
-                      <span>Đoạn chat đã ẩn</span>
-                    </span>
-                    <span>{allHiddenChats.length} đoạn chat</span>
-                  </div>
-
-                  {allHiddenChats.length === 0 ? (
-                    <div className="tg-blocked-empty-minimal">
-                      Không có đoạn chat nào đang bị ẩn
-                    </div>
-                  ) : (
-                    <div className="tg-blocked-list-container">
-                      {allHiddenChats.map((c) => {
-                        const name = c.is_group ? c.name : (c.display_name || c.username)
-                        return (
-                          <div className="tg-blocked-card-item" key={c.id}>
-                            <div className="tg-blocked-card-left">
-                              <div className="tg-avatar sm">
-                                {c.avatar_url ? (
-                                  <img src={c.avatar_url} alt="" className="avatar-img" />
-                                ) : (
-                                  (name || 'C').charAt(0).toUpperCase()
-                                )}
-                              </div>
-                              <div className="tg-blocked-card-info">
-                                <strong className="tg-blocked-name">{name}</strong>
-                                <span className="tg-blocked-handle">{c.is_group ? 'Nhóm chat' : `@${c.username || 'user'}`}</span>
-                              </div>
-                            </div>
-                            <div style={{ display: 'flex', gap: '8px' }}>
-                              <button
-                                type="button"
-                                className="primary-button"
-                                style={{ padding: '6px 12px', fontSize: '12px' }}
-                                onClick={() => {
-                                  setActiveChat(c)
-                                  setShowSettingsModal(false)
-                                }}
-                              >
-                                Mở chat
-                              </button>
-                              <button
-                                type="button"
-                                className="tg-unblock-action-btn"
-                                onClick={(e) => handleToggleHideChat(c.id, e)}
-                              >
-                                Bỏ ẩn
-                              </button>
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Modal Footer */}
-            <div className="tg-settings-modal-footer">
-              <button
-                type="button"
-                className="tg-settings-done-btn"
-                onClick={() => setShowSettingsModal(false)}
-              >
-                Xong
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Đặt tên gợi nhớ (Khớp theo ảnh người dùng) */}
-      {editingNickname && activeChat && (
-        <div className="modal-overlay" onClick={() => setEditingNickname(false)}>
-          <div className="tg-nickname-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="tg-nickname-modal-header">
-              <h3>Đặt tên gợi nhớ</h3>
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                handleSaveNickname(activeChat.id, nicknameInput)
-              }}
-            >
-              <div className="tg-nickname-modal-body">
-                <img
-                  src={
-                    activeChat.avatar_url ||
-                    `https://api.dicebear.com/7.x/bottts/svg?seed=${activeChat.username}`
-                  }
-                  alt=""
-                  className="tg-nickname-avatar"
-                  onError={(e) => {
-                    e.currentTarget.src = `https://api.dicebear.com/7.x/bottts/svg?seed=${activeChat.username}`
-                  }}
-                />
-
-                <p className="tg-nickname-guide">
-                  Hãy đặt cho <strong>{activeChat.display_name || activeChat.username}</strong> một cái tên dễ nhớ.
-                  <span>Lưu ý: Tên gợi nhớ sẽ chỉ hiển thị riêng với bạn.</span>
-                </p>
-
-                <input
-                  type="text"
-                  className="tg-nickname-input"
-                  value={nicknameInput}
-                  onChange={(e) => setNicknameInput(e.target.value)}
-                  placeholder="Nhập tên gợi nhớ..."
-                  autoFocus
-                  onFocus={(e) => e.target.select()}
-                />
-              </div>
-
-              <div className="tg-nickname-modal-footer">
-                <button
-                  type="button"
-                  className="tg-nickname-cancel-btn"
-                  onClick={() => setEditingNickname(false)}
-                >
-                  Hủy
-                </button>
-                <button type="submit" className="tg-nickname-confirm-btn">
-                  Xác nhận
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={confirmLogoutOpen}
+        title={appT.signOutConfirmTitle}
+        description={appT.signOutConfirmDesc}
+        confirmLabel={appT.signOut}
+        cancelLabel={appT.cancel}
+        onConfirm={() => {
+          setConfirmLogoutOpen(false)
+          handleLogout()
+        }}
+        onCancel={() => setConfirmLogoutOpen(false)}
+      />
 
       {/* Chia sẻ / Chuyển tiếp tin nhắn Modal */}
       {sharingMessage && (
