@@ -4791,8 +4791,14 @@ function App() {
 
     // Khi socket kết nối lại (mất mạng, đổi instance backend), đồng bộ ngay để không lỡ sự kiện
     const realtimeSocket = getSocket()
-    const handleSocketReconnect = () => syncFriendState()
+    const handleRealtimeResync = () => {
+      syncFriendState()
+      const chatId = activeChatRef.current?.id
+      if (chatId && chatId !== CLOUDCHAT_BOT_ID) loadMessages(chatId, true)
+    }
+    const handleSocketReconnect = () => handleRealtimeResync()
     realtimeSocket?.on('connect', handleSocketReconnect)
+    realtimeSocket?.on('realtime_resync', handleRealtimeResync)
 
     const messageChannel = supabase
       .channel('cloudchat-messages-realtime')
@@ -4991,6 +4997,7 @@ function App() {
       window.removeEventListener('focus', handleWindowFocus)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       realtimeSocket?.off('connect', handleSocketReconnect)
+      realtimeSocket?.off('realtime_resync', handleRealtimeResync)
       supabase.removeChannel(messageChannel)
       supabase.removeChannel(friendshipChannel)
       supabase.removeChannel(userStatusChannel)
@@ -5235,9 +5242,7 @@ function App() {
     setAuthSuccess('')
 
     try {
-      const email = cleanUser.includes('@')
-        ? cleanUser
-        : `${cleanUser.toLowerCase().replace(/[^a-z0-9_]/g, '')}@cloudchat.top`
+      const email = cleanUser
 
       const { data, error } = await supabase.auth.signInWithPassword({
         email,
