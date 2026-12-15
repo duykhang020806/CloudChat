@@ -23,9 +23,22 @@ export function PrimaryRail({
 }) {
   return (
     <nav className="tg-folder-rail" aria-label="Điều hướng chính">
-      <div className="cc-rail-brand" title="CloudChat" style={{ background: '#ffffff', overflow: 'hidden', padding: 2 }}>
-        <img src="/app-icon.png" alt="CloudChat" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-      </div>
+      <button
+        type="button"
+        className={`cc-rail-profile-trigger ${destination === 'profile' ? 'active' : ''}`}
+        onClick={() => onNavigate('profile')}
+        title={`${t.navProfile} (Alt+3)`}
+        aria-label={t.navProfile}
+        aria-current={destination === 'profile' ? 'page' : undefined}
+      >
+        <span className="cc-rail-profile-avatar">
+          {currentUser?.avatar_url ? (
+            <img src={currentUser.avatar_url} alt="" />
+          ) : (
+            getInitials(currentUser)
+          )}
+        </span>
+      </button>
 
       <button
         type="button"
@@ -53,23 +66,6 @@ export function PrimaryRail({
         {incomingRequestsCount > 0 && (
           <span className="tg-rail-badge">{incomingRequestsCount}</span>
         )}
-      </button>
-
-      <button
-        type="button"
-        className={`tg-rail-btn ${destination === 'profile' ? 'active' : ''}`}
-        onClick={() => onNavigate('profile')}
-        title={`${t.navProfile} (Alt+3)`}
-        aria-current={destination === 'profile' ? 'page' : undefined}
-      >
-        <span className="cc-rail-avatar">
-          {currentUser?.avatar_url ? (
-            <img src={currentUser.avatar_url} alt="" />
-          ) : (
-            getInitials(currentUser)
-          )}
-        </span>
-        <span>{t.navProfile}</span>
       </button>
 
       <div className="tg-rail-spacer" />

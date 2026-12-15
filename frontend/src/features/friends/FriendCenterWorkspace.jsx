@@ -1,15 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import {
   ArrowLeft,
   Ban,
-  Camera,
-  Download,
   Inbox,
   MessageSquare,
-  QrCode,
   Search,
   Send,
-  Upload,
   UserPlus,
   Users,
 } from 'lucide-react'
@@ -29,7 +25,6 @@ export function FriendCenterWorkspace({
   onCancelSentRequest,
   onSendFriendRequest,
   onRefreshRequests,
-  showToast,
   activeTab = 'friends',
   onTabChange,
   t,
@@ -44,60 +39,7 @@ export function FriendCenterWorkspace({
   const [searchError, setSearchError] = useState('')
   const [sendingToId, setSendingToId] = useState('')
 
-  // QR Connect (client-side qrcode + jsqr -> GET /api/auth/search -> POST /api/friends/request)
-  const [qrImageUrl, setQrImageUrl] = useState('')
-  const [qrScanError, setQrScanError] = useState('')
-  const [qrScannedUser, setQrScannedUser] = useState(null)
-  const [qrBusy, setQrBusy] = useState(false)
-  const [cameraActive, setCameraActive] = useState(false)
-  const videoRef = useRef(null)
-  const streamRef = useRef(null)
-  const scanRafRef = useRef(0)
-
-  // Generate personal QR card locally with qrcode library
-  useEffect(() => {
-    let cancelled = false
-    if (activeTab !== 'qr' || !currentUser?.username) return
-    import('qrcode')
-      .then(({ default: QRCode }) =>
-        QRCode.toDataURL(`cloudchat:user:${currentUser.username}`, {
-          width: 320,
-          margin: 2,
-          color: { dark: '#111827', light: '#ffffff' },
-        })
-      )
-      .then((url) => {
-        if (!cancelled) setQrImageUrl(url)
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [activeTab, currentUser?.username])
-
-  // Stop camera stream on unmount
-  const stopCameraTracks = () => {
-    if (scanRafRef.current) {
-      cancelAnimationFrame(scanRafRef.current)
-      scanRafRef.current = 0
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((tr) => tr.stop())
-      streamRef.current = null
-    }
-  }
-
-  const stopCamera = () => {
-    stopCameraTracks()
-    setCameraActive(false)
-  }
-
-  useEffect(() => {
-    return () => stopCameraTracks()
-  }, [])
-
   const selectTab = (tabId) => {
-    if (tabId !== 'qr' && cameraActive) stopCamera()
     onTabChange?.(tabId)
     setMobileView('detail')
     if (tabId === 'incoming' || tabId === 'outgoing') {
@@ -119,103 +61,6 @@ export function FriendCenterWorkspace({
       setSearchError(err.message || 'Không thể tìm kiếm người dùng')
     } finally {
       setSearchLoading(false)
-    }
-  }
-
-  const resolveQrPayload = async (rawText) => {
-    const clean = String(rawText || '').trim()
-    const username = clean.replace(/^cloudchat:user:/i, '').replace(/^@/, '').trim()
-    if (!username) {
-      setQrScanError('Mã QR không chứa tên người dùng CloudChat hợp lệ')
-      return
-    }
-    setQrBusy(true)
-    setQrScanError('')
-    try {
-      const res = await authApi.searchUsers(username)
-      const list = Array.isArray(res?.users) ? res.users : Array.isArray(res) ? res : []
-      const matched =
-        list.find((u) => String(u.username || '').toLowerCase() === username.toLowerCase()) ||
-        list[0]
-      if (!matched || isSameId(matched.id, currentUser?.id)) {
-        setQrScanError(`Không tìm thấy tài khoản @${username}`)
-        setQrScannedUser(null)
-      } else {
-        setQrScannedUser(matched)
-      }
-    } catch (err) {
-      setQrScanError(err.message || 'Không thể tra cứu tài khoản từ mã QR')
-    } finally {
-      setQrBusy(false)
-    }
-  }
-
-  const handleQrFileUpload = async (e) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    setQrBusy(true)
-    setQrScanError('')
-    try {
-      const [{ default: jsQR }, bitmap] = await Promise.all([
-        import('jsqr'),
-        createImageBitmap(file),
-      ])
-      const canvas = document.createElement('canvas')
-      canvas.width = bitmap.width
-      canvas.height = bitmap.height
-      const ctx = canvas.getContext('2d')
-      ctx.drawImage(bitmap, 0, 0)
-      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height)
-      const decoded = jsQR(imgData.data, imgData.width, imgData.height)
-      if (!decoded?.data) {
-        setQrScanError('Không đọc được mã QR từ ảnh đã chọn')
-      } else {
-        await resolveQrPayload(decoded.data)
-      }
-    } catch (err) {
-      setQrScanError(err.message || 'Lỗi đọc ảnh mã QR')
-    } finally {
-      setQrBusy(false)
-    }
-  }
-
-  const handleStartCamera = async () => {
-    setQrScanError('')
-    try {
-      const [{ default: jsQR }, stream] = await Promise.all([
-        import('jsqr'),
-        navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }),
-      ])
-      streamRef.current = stream
-      setCameraActive(true)
-      requestAnimationFrame(() => {
-        if (!videoRef.current) return
-        videoRef.current.srcObject = stream
-        videoRef.current.play().catch(() => {})
-        const canvas = document.createElement('canvas')
-        const ctx = canvas.getContext('2d')
-        const tick = () => {
-          const video = videoRef.current
-          if (!video || !streamRef.current) return
-          if (video.readyState === video.HAVE_ENOUGH_DATA && video.videoWidth > 0) {
-            canvas.width = video.videoWidth
-            canvas.height = video.videoHeight
-            ctx.drawImage(video, 0, 0)
-            const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height)
-            const decoded = jsQR(imgData.data, imgData.width, imgData.height)
-            if (decoded?.data) {
-              stopCamera()
-              resolveQrPayload(decoded.data)
-              return
-            }
-          }
-          scanRafRef.current = requestAnimationFrame(tick)
-        }
-        scanRafRef.current = requestAnimationFrame(tick)
-      })
-    } catch (err) {
-      setQrScanError(err.message || 'Không thể mở camera trên thiết bị này')
     }
   }
 
@@ -243,7 +88,6 @@ export function FriendCenterWorkspace({
     },
     { id: 'outgoing', label: t.fcOutgoing, icon: Send, count: sentFriendRequests.length },
     { id: 'add', label: t.fcAdd, icon: UserPlus },
-    { id: 'qr', label: t.fcQr, icon: QrCode },
   ]
 
   const currentTabMeta = navItems.find((n) => n.id === activeTab) || navItems[0]
@@ -550,123 +394,6 @@ export function FriendCenterWorkspace({
                   })}
                 </div>
               )}
-            </div>
-          )}
-
-          {activeTab === 'qr' && (
-            <div className="cc-profile-grid">
-              <div className="cc-section-card" style={{ alignItems: 'center', textAlign: 'center' }}>
-                <strong>{currentUser?.display_name || currentUser?.username}</strong>
-                <span className="cc-entity-sub">@{currentUser?.username}</span>
-                <div className="cc-qr-preview-box">
-                  {qrImageUrl ? <img src={qrImageUrl} alt="CloudChat QR" /> : <QrCode size={48} />}
-                </div>
-                <p className="cc-entity-sub" style={{ margin: 0, whiteSpace: 'normal' }}>
-                  {t.qrCardHint}
-                </p>
-                {qrImageUrl && (
-                  <a
-                    href={qrImageUrl}
-                    download={`cloudchat-qr-${currentUser?.username || 'user'}.png`}
-                    className="cc-btn cc-btn-secondary cc-btn-sm"
-                    onClick={() => showToast?.('Đã tải thẻ mã QR')}
-                  >
-                    <Download size={14} strokeWidth={1.85} />
-                    <span>{t.qrDownload}</span>
-                  </a>
-                )}
-              </div>
-
-              <div className="cc-section-card">
-                <strong style={{ fontSize: 15 }}>{t.qrScanTitle}</strong>
-                <p className="cc-entity-sub" style={{ margin: 0, whiteSpace: 'normal' }}>
-                  {t.qrScanDesc}
-                </p>
-
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {!cameraActive ? (
-                    <button
-                      type="button"
-                      className="cc-btn cc-btn-primary cc-btn-sm"
-                      onClick={handleStartCamera}
-                      disabled={qrBusy}
-                    >
-                      <Camera size={15} strokeWidth={1.85} />
-                      <span>{t.qrCameraStart}</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="cc-btn cc-btn-danger cc-btn-sm"
-                      onClick={stopCamera}
-                    >
-                      <span>{t.qrCameraStop}</span>
-                    </button>
-                  )}
-
-                  <label className="cc-btn cc-btn-secondary cc-btn-sm" style={{ cursor: 'pointer' }}>
-                    <Upload size={15} strokeWidth={1.85} />
-                    <span>{t.qrUploadBtn}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleQrFileUpload}
-                      style={{ display: 'none' }}
-                    />
-                  </label>
-                </div>
-
-                {cameraActive && (
-                  <video
-                    ref={videoRef}
-                    playsInline
-                    muted
-                    style={{
-                      width: '100%',
-                      maxHeight: 240,
-                      borderRadius: 10,
-                      background: '#000',
-                      objectFit: 'cover',
-                    }}
-                  />
-                )}
-
-                {qrScanError && <div className="cc-inline-alert error">{qrScanError}</div>}
-
-                {qrScannedUser && (
-                  <div className="cc-entity-row">
-                    <div className="cc-entity-left">
-                      <div className="tg-avatar sm">
-                        {qrScannedUser.avatar_url ? (
-                          <img src={qrScannedUser.avatar_url} alt="" className="avatar-img" />
-                        ) : (
-                          (qrScannedUser.display_name || qrScannedUser.username || 'U')
-                            .charAt(0)
-                            .toUpperCase()
-                        )}
-                      </div>
-                      <div className="cc-entity-meta">
-                        <div className="cc-entity-name">
-                          {qrScannedUser.display_name || qrScannedUser.username}
-                        </div>
-                        <div className="cc-entity-sub">@{qrScannedUser.username}</div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="cc-btn cc-btn-primary cc-btn-sm"
-                      disabled={isAlreadyFriend(qrScannedUser.id) || isAlreadySent(qrScannedUser.id)}
-                      onClick={() => handleSendReq(qrScannedUser.id)}
-                    >
-                      {isAlreadyFriend(qrScannedUser.id)
-                        ? t.alreadyFriend
-                        : isAlreadySent(qrScannedUser.id)
-                          ? t.requestPending
-                          : t.sendRequest}
-                    </button>
-                  </div>
-                )}
-              </div>
             </div>
           )}
         </div>

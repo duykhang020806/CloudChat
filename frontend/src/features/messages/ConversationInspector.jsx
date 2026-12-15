@@ -12,13 +12,6 @@ import {
   X,
 } from 'lucide-react'
 
-const TINT_PRESETS = [
-  { id: 'default', label: 'Mặc định', color: 'var(--cc-bg)' },
-  { id: 'midnight', label: 'Azure', color: '#296eb8' },
-  { id: 'emerald', label: 'Forest', color: '#2e7d32' },
-  { id: 'amber', label: 'Amber', color: '#b45309' },
-]
-
 export function ConversationInspector({
   activeChat,
   isBot,
@@ -30,8 +23,6 @@ export function ConversationInspector({
   linkItems,
   onPreviewMedia,
   sanitizeSafeUrl,
-  activeWallpaperId,
-  onSelectWallpaper,
   isHidden,
   isFriend,
   isBlocked,
@@ -266,26 +257,6 @@ export function ConversationInspector({
                   </div>
                 )
               )}
-            </div>
-          </div>
-
-          {/* Inline Conversation Theme Swatches */}
-          <div>
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--cc-text-muted)', marginBottom: 8 }}>
-              {t.wallpaperTitle}
-            </div>
-            <div className="cc-swatch-row">
-              {TINT_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  className={`cc-swatch-btn ${activeWallpaperId === preset.id ? 'active' : ''}`}
-                  style={{ background: preset.color }}
-                  onClick={() => onSelectWallpaper(activeChat.id, preset.id)}
-                  title={preset.label}
-                  aria-label={preset.label}
-                />
-              ))}
             </div>
           </div>
 

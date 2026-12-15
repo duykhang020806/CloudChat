@@ -6009,15 +6009,6 @@ function App() {
   const handleChangeAppLang = (lang) => {
     handleSetLang(lang)
   }
-  const handleSelectChatWallpaperPreset = (chatId, presetId) => {
-    const updated = { ...chatWallpapers, [chatId]: presetId === 'default' ? null : { id: presetId } }
-    setChatWallpapers(updated)
-    if (currentUser?.id) {
-      try {
-        localStorage.setItem(`cloudchat_chat_wallpapers_${currentUser.id}`, JSON.stringify(updated))
-      } catch { }
-    }
-  }
 
   return (
     <div className={`cc-app-shell telegram-app ${activeChat && appDestination === 'messages' ? 'has-active-chat' : ''}`}>
@@ -7978,8 +7969,6 @@ function App() {
               linkItems={chatLinkItems}
               onPreviewMedia={(url) => setPreviewMediaUrl(url)}
               sanitizeSafeUrl={sanitizeSafeUrl}
-              activeWallpaperId={chatWallpapers[activeChat.id]?.id || 'default'}
-              onSelectWallpaper={handleSelectChatWallpaperPreset}
               isHidden={hiddenChats.includes(activeChat.id)}
               isFriend={friends.some((f) => isSameId(f.id, activeChat.id))}
               isBlocked={blockedUserIds.includes(String(activeChat.id))}

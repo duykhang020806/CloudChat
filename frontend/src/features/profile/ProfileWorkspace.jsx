@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react'
-import { Camera, QrCode } from 'lucide-react'
+import { Camera } from 'lucide-react'
 
 export function ProfileWorkspace({
   currentUser,
@@ -19,28 +18,6 @@ export function ProfileWorkspace({
   profileSuccess,
   t,
 }) {
-  const [qrUrl, setQrUrl] = useState('')
-
-  useEffect(() => {
-    let cancelled = false
-    if (!currentUser?.username) return
-    import('qrcode')
-      .then(({ default: QRCode }) =>
-        QRCode.toDataURL(`cloudchat:user:${currentUser.username}`, {
-          width: 280,
-          margin: 2,
-          color: { dark: '#111827', light: '#ffffff' },
-        })
-      )
-      .then((url) => {
-        if (!cancelled) setQrUrl(url)
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [currentUser?.username])
-
   const shownAvatar = avatarUrl || currentUser?.avatar_url
   const shownName = displayName || currentUser?.display_name || currentUser?.username || 'User'
 
@@ -54,9 +31,9 @@ export function ProfileWorkspace({
           </div>
 
           <div className="cc-profile-grid">
-            {/* Left preview & QR */}
+            {/* Left preview */}
             <div className="cc-section-card" style={{ alignItems: 'center', textAlign: 'center' }}>
-              <div className="tg-avatar lg" style={{ width: 84, height: 84, fontSize: 28 }}>
+              <div className="tg-avatar lg" style={{ width: 88, height: 88, fontSize: 30 }}>
                 {shownAvatar ? (
                   <img src={shownAvatar} alt="" className="avatar-img" />
                 ) : (
@@ -71,7 +48,7 @@ export function ProfileWorkspace({
                 </p>
               )}
 
-              <label className="cc-btn cc-btn-secondary cc-btn-sm" style={{ cursor: 'pointer' }}>
+              <label className="cc-btn cc-btn-secondary cc-btn-sm" style={{ cursor: 'pointer', marginTop: 4 }}>
                 <Camera size={15} strokeWidth={1.85} />
                 <span>{t.changeAvatar}</span>
                 <input
@@ -81,10 +58,6 @@ export function ProfileWorkspace({
                   style={{ display: 'none' }}
                 />
               </label>
-
-              <div className="cc-qr-preview-box" style={{ marginTop: 6 }}>
-                {qrUrl ? <img src={qrUrl} alt="Personal QR" /> : <QrCode size={42} />}
-              </div>
             </div>
 
             {/* Right inline edit form */}

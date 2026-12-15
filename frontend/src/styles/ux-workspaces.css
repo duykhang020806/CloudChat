@@ -33,23 +33,33 @@
   display: none !important;
 }
 
-/* Primary Left Rail Brand & Avatar */
-.cc-rail-brand {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  background: var(--cc-primary);
-  color: #ffffff;
-  display: flex;
+/* Primary Left Rail Profile Avatar Trigger */
+.cc-rail-profile-trigger {
+  width: 44px;
+  height: 44px;
+  padding: 2px;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background: transparent;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   margin-bottom: 10px;
   flex-shrink: 0;
+  transition: border-color 140ms ease, transform 140ms ease;
 }
 
-.cc-rail-avatar {
-  width: 24px;
-  height: 24px;
+.cc-rail-profile-trigger:hover {
+  border-color: var(--cc-border);
+}
+
+.cc-rail-profile-trigger.active {
+  border-color: var(--cc-accent-text);
+}
+
+.cc-rail-profile-avatar {
+  width: 100%;
+  height: 100%;
   border-radius: 9999px;
   overflow: hidden;
   display: inline-flex;
@@ -57,16 +67,11 @@
   justify-content: center;
   background: var(--cc-primary);
   color: #ffffff;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
-  border: 1.5px solid transparent;
 }
 
-.tg-rail-btn.active .cc-rail-avatar {
-  border-color: var(--cc-accent-text);
-}
-
-.cc-rail-avatar img {
+.cc-rail-profile-avatar img {
   width: 100%;
   height: 100%;
   object-fit: cover;

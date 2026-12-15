@@ -169,7 +169,6 @@ export function SettingsHubWorkspace({
                   onClick={() => onThemeChange('light')}
                 >
                   <strong>{t.themeLight}</strong>
-                  <span>{t.appearanceLightDesc}</span>
                 </button>
                 <button
                   type="button"
@@ -177,7 +176,6 @@ export function SettingsHubWorkspace({
                   onClick={() => onThemeChange('dark')}
                 >
                   <strong>{t.themeDark}</strong>
-                  <span>{t.appearanceDarkDesc}</span>
                 </button>
                 <button
                   type="button"
@@ -185,7 +183,6 @@ export function SettingsHubWorkspace({
                   onClick={() => onThemeChange('system')}
                 >
                   <strong>{t.themeSystem}</strong>
-                  <span>{t.appearanceSystemDesc}</span>
                 </button>
               </div>
             </div>
@@ -240,7 +237,6 @@ export function SettingsHubWorkspace({
 
           {activeSection === 'privacy' && (
             <div className="cc-section-card">
-              <div className="cc-info-note">{t.privacyPolicyNote}</div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button
                   type="button"
@@ -362,7 +358,6 @@ export function SettingsHubWorkspace({
                   onClick={() => onChangeLang('vi')}
                 >
                   <strong>Tiếng Việt</strong>
-                  <span>{t.langViDesc}</span>
                 </button>
                 <button
                   type="button"
@@ -370,7 +365,6 @@ export function SettingsHubWorkspace({
                   onClick={() => onChangeLang('en')}
                 >
                   <strong>English</strong>
-                  <span>{t.langEnDesc}</span>
                 </button>
               </div>
             </div>
@@ -400,7 +394,6 @@ export function SettingsHubWorkspace({
                   <span>{t.signOut}</span>
                 </button>
               </div>
-              <div className="cc-info-note">{t.sessionNote}</div>
             </div>
           )}
         </div>
