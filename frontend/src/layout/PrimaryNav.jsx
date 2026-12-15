@@ -1,4 +1,4 @@
-import { Cloud, MessageSquare, Moon, Settings, Sun, User, Users } from 'lucide-react'
+import { MessageSquare, Moon, Settings, Sun, User, Users } from 'lucide-react'
 
 function getInitials(user) {
   const name = user?.display_name || user?.username || 'U'
@@ -23,8 +23,8 @@ export function PrimaryRail({
 }) {
   return (
     <nav className="tg-folder-rail" aria-label="Điều hướng chính">
-      <div className="cc-rail-brand" title="CloudChat">
-        <Cloud size={20} strokeWidth={2} />
+      <div className="cc-rail-brand" title="CloudChat" style={{ background: '#ffffff', overflow: 'hidden', padding: 2 }}>
+        <img src="/app-icon.png" alt="CloudChat" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
       </div>
 
       <button
